@@ -284,7 +284,7 @@ export class VkCommunityOAuthProvider
   }
 
   private async uploadPhoto(publisher: Publisher, path: string) {
-    const { group, user, accessToken } = publisher;
+    const { group, accessToken } = publisher;
     const url = new URL(path, process.env.FRONTEND_URL);
     const response = await fetch(url, {
       redirect: 'error',
@@ -316,6 +316,18 @@ export class VkCommunityOAuthProvider
     if (!jpeg && !png)
       this.fail('Прикрепите фотографию в формате JPG или PNG.');
 
+    const file = new Blob([new Uint8Array(bytes)], {
+      type: jpeg ? 'image/jpeg' : 'image/png',
+    });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+      const receipt = await this.uploadToFreshServer(group, accessToken, file, jpeg);
+      if (receipt) return this.savePhoto(publisher, receipt);
+    }
+    this.fail('VK не подтвердил загрузку фотографии после пяти попыток.');
+  }
+
+  private async uploadToFreshServer(group: string, accessToken: string, file: Blob, jpeg: boolean) {
     const { upload_url } = await this.api<{ upload_url: string }>(
       'photos.getWallUploadServer',
       accessToken,
@@ -340,9 +352,7 @@ export class VkCommunityOAuthProvider
     const form = new FormData();
     form.append(
       'photo',
-      new Blob([new Uint8Array(bytes)], {
-        type: jpeg ? 'image/jpeg' : 'image/png',
-      }),
+      file,
       jpeg ? 'photo.jpg' : 'photo.png'
     );
     const uploaded = await fetch(target, {
@@ -352,11 +362,22 @@ export class VkCommunityOAuthProvider
       signal: AbortSignal.timeout(60_000),
       dispatcher: getSsrfSafeDispatcher(),
     } as RequestInit);
-    if (!uploaded.ok) this.fail('VK отклонил загрузку фотографии.');
+    if (!uploaded.ok) {
+      await uploaded.body?.cancel();
+      if ([405, 408, 429].includes(uploaded.status) || uploaded.status >= 500)
+        return undefined;
+      this.fail(`VK отклонил загрузку фотографии (HTTP ${uploaded.status}).`);
+    }
     const { server, photo, hash } = await uploaded.json();
     if (!server || !photo || photo === '[]' || !hash)
-      this.fail('VK не принял фотографию.');
+      return undefined;
 
+    return { server: String(server), photo: String(photo), hash: String(hash) };
+  }
+
+  private async savePhoto({ group, user, accessToken }: Publisher, { photo, hash, server }: {
+    photo: string; hash: string; server: string;
+  }) {
     const [saved] = await this.api<Array<{ id: number; owner_id: number }>>(
       'photos.saveWallPhoto',
       accessToken,
