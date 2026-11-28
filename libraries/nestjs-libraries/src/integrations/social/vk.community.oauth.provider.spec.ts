@@ -161,6 +161,10 @@ describe('VK community via VK ID', () => {
       new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]))
     );
     json({ response: { upload_url: 'https://pu.vk.ru/upload' } });
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 405 }));
+    json({ response: { upload_url: 'https://pu.vk.ru/second' } });
+    json({ server: 0, photo: '[]', hash: '' });
+    json({ response: { upload_url: 'https://pu.vk.ru/third' } });
     json({ server: 1, photo: '[1]', hash: 'checksum' });
     json({ response: [{ owner_id: USER_ID, id: 456 }] });
     json({ response: { post_id: 23 } });
@@ -173,11 +177,12 @@ describe('VK community via VK ID', () => {
       },
     ]);
     expect(data(1).get('group_id')).toBe(GROUP_ID);
-    expect(data(3).get('group_id')).toBe(GROUP_ID);
-    expect(data(4).get('attachments')).toBe('photo321_456');
-    expect(data(4).get('owner_id')).toBe('-' + GROUP_ID);
-    expect(data(4).get('from_group')).toBe('1');
-    expect(data(4).get('guid')).toBe('post-id');
+    expect(fetchMock).toHaveBeenCalledTimes(9);
+    expect(data(7).get('group_id')).toBe(GROUP_ID);
+    expect(data(8).get('attachments')).toBe('photo321_456');
+    expect(data(8).get('owner_id')).toBe('-' + GROUP_ID);
+    expect(data(8).get('from_group')).toBe('1');
+    expect(data(8).get('guid')).toBe('post-id');
     expect(result[0].releaseURL).toBe('https://vk.ru/wall-230176305_23');
   });
 
