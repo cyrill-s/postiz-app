@@ -150,10 +150,7 @@ export class IntegrationsController {
             stripLinks: !!findIntegration?.stripLinks?.(),
             picture: p.picture || '/no-picture.jpg',
             identifier: p.providerIdentifier,
-            inBetweenSteps: this._integrationService.needsPageSelection(
-              p,
-              findIntegration
-            ),
+            inBetweenSteps: this._integrationService.needsSetup(p, findIntegration),
             refreshNeeded: p.refreshNeeded,
             reconnectTarget: this._integrationManager.getMigrationTarget(
               p.providerIdentifier,

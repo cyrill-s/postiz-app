@@ -112,3 +112,15 @@ it('combines provider counters with labeled Postiz counts and keeps the existing
     expect.any(Number)
   );
 });
+
+it('keeps explicit setup pending without enabling page-only refresh or account recovery', () => {
+  const service = Object.create(IntegrationService.prototype) as IntegrationService;
+  const provider = { isBetweenSteps: true } as any;
+  const pending = { inBetweenSteps: true, internalId: 'account', rootInternalId: 'account' };
+  const complete = { ...pending, inBetweenSteps: false };
+
+  expect(service.needsSetup(pending, provider)).toBe(true);
+  expect(service.needsPageSelection(pending, provider)).toBe(false);
+  expect(service.needsSetup(complete, provider)).toBe(false);
+  expect(service.needsSetup(complete, { ...provider, pageRequiredToPost: true })).toBe(true);
+});

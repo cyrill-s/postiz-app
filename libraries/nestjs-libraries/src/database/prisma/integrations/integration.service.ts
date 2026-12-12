@@ -39,6 +39,11 @@ import {
 
 dayjs.extend(utc);
 
+type ChannelSetup = Pick<
+  Integration,
+  'inBetweenSteps' | 'internalId' | 'rootInternalId'
+>;
+
 @Injectable()
 export class IntegrationService {
   private storage = UploadFactory.createStorage();
@@ -255,16 +260,15 @@ export class IntegrationService {
     return this._integrationRepository.getChannelHealth(org, includeDeleted);
   }
 
+  // YouTube and Tumblr have a second step even without a mandatory page.
+  needsSetup(integration: ChannelSetup, provider: SocialProvider) {
+    return integration.inBetweenSteps || this.needsPageSelection(integration, provider);
+  }
+
   // Only for providers that cannot post without a selected page: the channel
   // is still in between steps, or its internalId still equals the account id
   // because a token refresh flipped inBetweenSteps off
-  needsPageSelection(
-    integration: Pick<
-      Integration,
-      'inBetweenSteps' | 'internalId' | 'rootInternalId'
-    >,
-    provider: SocialProvider
-  ) {
+  needsPageSelection(integration: ChannelSetup, provider: SocialProvider) {
     return (
       !!provider?.pageRequiredToPost &&
       (integration.inBetweenSteps ||
@@ -566,10 +570,7 @@ export class IntegrationService {
       getIntegration.providerIdentifier
     );
 
-    if (
-      !getIntegration.inBetweenSteps &&
-      !this.needsPageSelection(getIntegration, provider)
-    ) {
+    if (!this.needsSetup(getIntegration, provider)) {
       throw new HttpException('Invalid request', HttpStatus.BAD_REQUEST);
     }
 
