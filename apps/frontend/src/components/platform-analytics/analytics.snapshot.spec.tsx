@@ -18,8 +18,11 @@ jest.mock('@gitroom/helpers/utils/custom.fetch', () => ({
 jest.mock('@gitroom/react/translation/get.transation.service.client', () => ({
   useT: () => (_key: string, fallback: string) => fallback,
 }));
-jest.mock('@gitroom/frontend/components/analytics/chart-social', () => ({
-  ChartSocial: () => <div data-testid="historical-chart" />,
+jest.mock('@gitroom/frontend/components/platform-analytics/analytics.top.posts', () => ({
+  TopPosts: () => null,
+}));
+jest.mock('@gitroom/frontend/components/platform-analytics/analytics.chart', () => ({
+  AnalyticsChart: () => <div data-testid="historical-chart" />,
 }));
 jest.mock('@gitroom/frontend/components/layout/loading', () => ({
   LoadingComponent: () => <div>Loading</div>,
@@ -69,7 +72,7 @@ it('keeps charts for existing providers and adds numeric string totals numerical
     [
       {
         label: 'Views',
-        percentageChange: 5,
+        previous: { total: '40', from: '2026-09-12', to: '2026-09-19' },
         data: [
           { date: '2026-09-26', total: '20' },
           { date: '2026-09-27', total: '22' },

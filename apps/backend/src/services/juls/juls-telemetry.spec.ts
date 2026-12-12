@@ -35,6 +35,9 @@ test('credential routes are excluded from Sentry errors and traces', () => {
       expect(hook({ transaction: 'POST /internal/juls/provision' })).toBeNull();
       const safe = { request: { url: 'https://postiz.test/api/integrations' } };
       expect(hook(safe)).toBe(safe);
+      expect(hook({ request: { url: '/api?access_token=secret' } })).toEqual({
+        request: { url: '/api?access_token=[Filtered]' },
+      });
     }
   } finally {
     if (previous === undefined) delete process.env.NEXT_PUBLIC_SENTRY_DSN;

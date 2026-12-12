@@ -35,6 +35,7 @@ describe('public post group edit/cancel (service and scoped repository writes)',
   let repository: PostsRepository;
   let findMany: jest.Mock;
   let updateMany: jest.Mock;
+  let update: jest.Mock;
   let transaction: jest.Mock;
   let list: jest.Mock;
   let start: jest.Mock;
@@ -132,8 +133,9 @@ describe('public post group edit/cancel (service and scoped repository writes)',
       try { return await callback({ post: { findMany, updateMany } }); }
       catch (err) { rows = before; throw err; }
     });
+    update = jest.fn();
     repository = new PostsRepository(
-      { model: { post: { findMany } } } as any,
+      { model: { post: { findMany, updateMany, update } } } as any,
       {} as any,
       { model: { comments: { findMany: jest.fn().mockResolvedValue([]) } } } as any,
       {} as any, {} as any, {} as any,
@@ -168,6 +170,29 @@ describe('public post group edit/cancel (service and scoped repository writes)',
     );
   });
   afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
+
+  it('records confirmation time alongside the platform id on publication', async () => {
+    await repository.updatePost('root-a', 'platform-id', 'https://example.test/post');
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 'root-a' },
+      data: {
+        state: 'PUBLISHED', publishedAt: now, releaseId: 'platform-id',
+        releaseURL: 'https://example.test/post',
+      },
+    });
+  });
+
+  it('replaces only root media on a recurring post and refuses a stale edit', async () => {
+    const root = { ...saved('root-a') };
+    jest.spyOn(service, 'getPostsRecursively').mockResolvedValue([root, saved('comment')]);
+    const before = snapshot();
+    await service.updatePostAttachments('org-a', root.id, [], 'API' as any);
+    expect(saved(root.id)).toEqual({ ...root, image: '[]', updatedAt: now });
+    expect(rows.slice(1)).toEqual(before.slice(1));
+    expect(start).not.toHaveBeenCalled();
+    await expect(service.updatePostAttachments('org-a', root.id, [], 'API' as any))
+      .rejects.toMatchObject({ status: 409 });
+  });
 
   it('GET returns only live roots and the exact media-count shape, scoped to the org', async () => {
     expect(await service.getPublicPostGroup('org-a', 'group')).toEqual({

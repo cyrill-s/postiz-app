@@ -26,6 +26,25 @@ export const removeAuth = (res: Response) => {
   res.header('logout', 'true');
 };
 
+// the selected org or impersonated user is gone: refuse the request instead
+// of running it elsewhere, and let the app reload without the stale cookie
+const refuseStaleSelection = (res: Response, cookie: string) => {
+  res.cookie(cookie, '', {
+    domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+    ...(!process.env.NOT_SECURED
+      ? {
+          secure: true,
+          httpOnly: true,
+          sameSite: 'none',
+        }
+      : {}),
+    expires: new Date(0),
+    maxAge: -1,
+  });
+  res.header('reload', 'true');
+  res.status(403).send();
+};
+
 @Injectable()
 export class AuthMiddleware implements NestMiddleware {
   constructor(
@@ -34,7 +53,10 @@ export class AuthMiddleware implements NestMiddleware {
     private prisma: PrismaService
   ) {}
   async use(req: Request, res: Response, next: NextFunction) {
-    const auth = req.headers.auth || req.cookies.auth;
+    // The browser's own (httpOnly) session first: a page can set the header,
+    // so it never replaces the visitor's account. Clients without cookies
+    // (the mobile app) send the header
+    const auth = req.cookies.auth || req.headers.auth;
     if (!auth) {
       throw new HttpForbiddenException();
     }
@@ -43,7 +65,7 @@ export class AuthMiddleware implements NestMiddleware {
       // claims (id, isSuperAdmin, activated) from the token body — always
       // re-resolve the user from the database using the id.
       const payload = AuthService.verifyJWT(auth) as
-        | (User & { julsWorkspaceId?: string; organizationId?: string })
+        | (User & { type?: string; julsWorkspaceId?: string; organizationId?: string })
         | null;
       const orgHeader = req.cookies.showorg || req.headers.showorg;
 
@@ -51,15 +73,23 @@ export class AuthMiddleware implements NestMiddleware {
         throw new HttpForbiddenException();
       }
 
-      let user = (await this._userService.getUserById(
-        payload.id
-      )) as User | null;
+      // a reset link or an activation link is not a session
+      if (payload.type === 'forgot' || payload.activated === false) {
+        throw new HttpForbiddenException();
+      }
+
+      let user = (await this._userService.getUserById(payload.id)) as User | null;
 
       if (!user) {
         throw new HttpForbiddenException();
       }
 
       if (!user.activated) {
+        throw new HttpForbiddenException();
+      }
+
+      // signed before the password was reset or the account was activated
+      if (AuthService.issuedBefore(payload, user.sessionsValidAfter)) {
         throw new HttpForbiddenException();
       }
 
@@ -122,18 +152,30 @@ export class AuthMiddleware implements NestMiddleware {
           next();
           return;
         }
+
+        refuseStaleSelection(res, 'impersonate');
+        return;
       }
 
       delete user.password;
       const organization = (
         await this._organizationService.getOrgsByUserId(user.id)
       ).filter((f) => !f.users[0].disabled);
+      const selectedOrg = orgHeader
+        ? organization.find((org) => org.id === orgHeader)
+        : undefined;
+
+      if (orgHeader && !selectedOrg) {
+        refuseStaleSelection(res, 'showorg');
+        return;
+      }
+
       const setOrg =
-        organization.find((org) => org.id === orgHeader) ||
+        selectedOrg ||
         organization.find((org) => org.subscription) ||
         organization[0];
 
-      if (!organization) {
+      if (!setOrg) {
         throw new HttpForbiddenException();
       }
 

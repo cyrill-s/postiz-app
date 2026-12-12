@@ -239,6 +239,15 @@ export class OAuthRepository {
         select: {
           organizationId: true,
           organization: { select: { paymentId: true } },
+          user: {
+            select: {
+              isSuperAdmin: true,
+              organizations: {
+                where: { disabled: false },
+                select: { organizationId: true, role: true },
+              },
+            },
+          },
         },
       });
     });
@@ -269,12 +278,15 @@ export class OAuthRepository {
       const authorization = await tx.oAuthAuthorization.findFirst({
         where: {
           id: challenge.authorizationId,
+          organizationId: workspace.organizationId,
+          userId: workspace.userId,
+          organization: { deletedAt: null },
           oauthAppId,
           revokedAt: null,
           oauthApp: { deletedAt: null },
-          user: { activated: true },
+          user: { activated: true, deletedAt: null },
         },
-        include: { organization: { select: { paymentId: true } } },
+        select: { id: true, accessToken: true },
       });
       if (!authorization) return null;
       const membership = await tx.userOrganization.findFirst({
@@ -306,7 +318,6 @@ export class OAuthRepository {
       return {
         organizationId: workspace.organizationId,
         accessToken,
-        organization: authorization.organization,
       };
     });
   }
@@ -317,8 +328,9 @@ export class OAuthRepository {
         accessToken: encryptedToken,
         revokedAt: null,
         oauthApp: { deletedAt: null },
-        user: { activated: true },
+        user: { activated: true, deletedAt: null },
         organization: {
+          deletedAt: null,
           OR: [
             { julsWorkspace: { is: null } },
             { julsWorkspace: { is: { revokedAt: null } } },
@@ -349,6 +361,15 @@ export class OAuthRepository {
             id: true,
             email: true,
             activated: true,
+            organizations: {
+              where: {
+                disabled: false,
+              },
+              select: {
+                organizationId: true,
+                role: true,
+              },
+            },
           },
         },
       },
@@ -362,10 +383,20 @@ export class OAuthRepository {
         revokedAt: null,
         accessToken: { not: null },
       },
-      include: {
+      // what the approved apps list shows: the rows hold the token and the
+      // app its (encrypted) client secret
+      select: {
+        id: true,
+        createdAt: true,
         oauthApp: {
-          include: {
-            picture: true,
+          select: {
+            name: true,
+            description: true,
+            picture: {
+              select: {
+                path: true,
+              },
+            },
           },
         },
       },

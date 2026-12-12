@@ -91,7 +91,7 @@ it('combines provider counters with labeled Postiz counts and keeps the existing
   const result = await service.checkAnalytics(
     { id: 'org-a' } as any,
     'connection-a',
-    '7'
+    '14'
   );
   expect(result).toHaveLength(2);
   expect(result[1]).toMatchObject({
@@ -102,13 +102,25 @@ it('combines provider counters with labeled Postiz counts and keeps the existing
   expect(count).toHaveBeenCalledWith(
     'org-a',
     'connection-a',
-    expect.any(Date),
+    new Date('2026-09-14T00:00:00Z'),
     new Date('2026-09-27T12:00:00Z')
   );
   expect(ioRedis.set).toHaveBeenCalledWith(
-    'integration:org-a:connection-a:7',
+    'integration:org-a:connection-a:14',
     JSON.stringify(result),
     'EX',
     expect.any(Number)
   );
+});
+
+it('keeps explicit setup pending without enabling page-only refresh or account recovery', () => {
+  const service = Object.create(IntegrationService.prototype) as IntegrationService;
+  const provider = { isBetweenSteps: true } as any;
+  const pending = { inBetweenSteps: true, internalId: 'account', rootInternalId: 'account' };
+  const complete = { ...pending, inBetweenSteps: false };
+
+  expect(service.needsSetup(pending, provider)).toBe(true);
+  expect(service.needsPageSelection(pending, provider)).toBe(false);
+  expect(service.needsSetup(complete, provider)).toBe(false);
+  expect(service.needsSetup(complete, { ...provider, pageRequiredToPost: true })).toBe(true);
 });
