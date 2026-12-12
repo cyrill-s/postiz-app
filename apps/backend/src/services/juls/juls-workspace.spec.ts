@@ -23,6 +23,13 @@ import { AuthMiddleware } from '../auth/auth.middleware';
 
 jest.mock('@gitroom/nestjs-libraries/chat/mcp.relay.service', () => ({ McpRelayService: class {} }));
 
+jest.mock('@gitroom/nestjs-libraries/database/prisma/media/media.service', () => ({
+  MediaService: class {},
+}));
+jest.mock('@gitroom/nestjs-libraries/chat/mastra.service', () => ({
+  MastraService: class {},
+}));
+
 // Those services have unrelated remote dependencies. The middleware's reads use the test DB.
 jest.mock(
   '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service',
@@ -145,7 +152,8 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
         new PrismaRepository(prisma),
         new PrismaTransaction(prisma),
         new PrismaRepository(prisma)
-      )
+      ),
+      {} as any
     );
     const module = await Test.createTestingModule({
       controllers: [JulsController, JulsSessionController, OAuthController],
@@ -225,6 +233,7 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
     expect(token.status).toBe(200);
     const credential = await token.json();
     expect(credential.id).toBe(result.organizationId);
+    expect(credential).not.toHaveProperty('cus');
     expect(
       (await oauth.getOrgByOAuthToken(credential.access_token)).organization.id
     ).toBe(result.organizationId);
@@ -685,6 +694,20 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
         },
       })
     ).toBeNull();
+  });
+
+  test('a disabled membership invalidates both access and unused bootstrap codes', async () => {
+    const result = await provision();
+    const token = await exchange(result.authorizationCode);
+    const pending = await provision();
+    await prisma.userOrganization.updateMany({
+      where: { organizationId: result.organizationId },
+      data: { disabled: true },
+    });
+    expect(await oauth.getOrgByOAuthToken(token.access_token)).toBeNull();
+    await expect(exchange(pending.authorizationCode)).rejects.toMatchObject({
+      response: { error: 'invalid_grant' },
+    });
   });
 
   test('deleted app invalidates its token and disables future handoffs', async () => {

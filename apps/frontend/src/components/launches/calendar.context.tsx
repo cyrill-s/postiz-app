@@ -104,6 +104,7 @@ export interface Integrations {
   internalId?: string;
   disabled?: boolean;
   reconnectTarget?: string;
+  refreshNeeded?: boolean;
   inBetweenSteps: boolean;
   editor: 'none' | 'normal' | 'markdown' | 'html';
   stripLinks?: boolean;

@@ -6,6 +6,7 @@ import {
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import dayjs from 'dayjs';
 import {
   BadBody,
@@ -19,6 +20,7 @@ import { compileSocialContent } from '@gitroom/helpers/utils/social-formatting';
 import { TelegramSettingsDto } from '../../dtos/posts/providers-settings/telegram.dto';
 import { TelegramUpdates } from './telegram.updates';
 import { timer } from '@gitroom/helpers/utils/timer';
+import { toDataURL } from 'qrcode';
 
 const telegramBot = new TelegramBot(process.env.TELEGRAM_TOKEN!);
 // Added to support local storage posting
@@ -60,9 +62,10 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
 
   async generateAuthUrl() {
     const state = makeSecureId(17);
+    const word = makeSecureId(10);
     return {
-      url: state,
-      codeVerifier: makeSecureId(10),
+      url: `${word}||${state}`,
+      codeVerifier: word,
       state,
     };
   }
@@ -72,7 +75,14 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     codeVerifier: string;
     refresh?: string;
   }) {
-    const chat = await telegramBot.getChat(params.code);
+    const pairKey = `telegramPair:${params.codeVerifier}`;
+    const pairedChatId = await ioRedis.get(pairKey);
+    if (!pairedChatId) {
+      return 'No chat found';
+    }
+    await ioRedis.del(pairKey);
+
+    const chat = await telegramBot.getChat(pairedChatId);
 
     if (!chat?.id) {
       return 'No chat found';
@@ -91,6 +101,17 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
       expiresIn: dayjs().add(200, 'year').unix() - dayjs().unix(),
       picture: photo || '',
       username: chat.username!,
+    };
+  }
+
+  async getBotLinks() {
+    const { username } = await telegramBot.getMe();
+    const channel = `https://t.me/${username}?startchannel&admin=post_messages+delete_messages`;
+    const group = `https://t.me/${username}?startgroup&admin=delete_messages`;
+    return {
+      username,
+      channel: { url: channel, qrCode: await toDataURL(channel) },
+      group: { url: group, qrCode: await toDataURL(group) },
     };
   }
 
@@ -122,6 +143,12 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
 
     // prevents the code from running while chatId is still undefined to avoid the error 'ETELEGRAM: 400 Bad Request: chat_id is empty'. the code would still work eventually but console spam is not pretty
     if (chatId) {
+      await ioRedis.set(
+        `telegramPair:${query.word}`,
+        String(chatId),
+        'EX',
+        3600
+      );
       //get the numberic ID of the bot
       const botId = (await telegramBot.getMe()).id;
       // check if the bot is an admin in the chat
@@ -606,6 +633,10 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
         ? error.message
         : 'Не удалось проверить комментарии Telegram.';
     }
+  }
+
+  analyticsDays() {
+    return [7, 30, 90];
   }
 
   async analytics(

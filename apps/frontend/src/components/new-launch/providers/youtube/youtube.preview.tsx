@@ -1,7 +1,7 @@
 import { FormattedPreview } from '@gitroom/frontend/components/launches/formatted-preview.component';
 import { FC } from 'react';
 import { useWatch } from 'react-hook-form';
-import { capitalize } from 'lodash';
+import { capitalize, escape } from 'lodash';
 import { useSettings } from '@gitroom/frontend/components/launches/helpers/use.values';
 import { useIntegration } from '@gitroom/frontend/components/launches/helpers/use.integration';
 import { useLaunchStore } from '@gitroom/frontend/components/new-launch/store';

@@ -1,3 +1,4 @@
+import { VkProvider } from './vk.provider';
 import { VkCommunityProvider } from './vk.community.provider';
 import { BadBody, RefreshToken } from '../social.abstract';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
@@ -41,6 +42,12 @@ describe('VK community token channels', () => {
     encrypted = AuthService.fixedEncryption(TOKEN);
   });
   afterEach(() => jest.restoreAllMocks());
+
+  it('loads VK post counters through the shared response handler', async () => {
+    respond({ items: [{ views: { count: 42 } }] });
+    const data = await new VkProvider().postAnalytics('123', TOKEN, '9', 7);
+    expect(data).toMatchObject([{ label: 'Views', data: [{ total: '42' }] }]);
+  });
 
   it('requires only a password field and creates random non-OAuth state', async () => {
     expect(await provider.customFields()).toMatchObject([
