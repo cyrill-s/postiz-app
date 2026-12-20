@@ -184,6 +184,68 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
     };
   });
 
+  test('VK grant is staged once, scoped to the owner, and bound only after selection', async () => {
+    process.env.VK_COMMUNITY_OAUTH_CLIENT_ID = '12345';
+    const { ioRedis } = await import('@gitroom/nestjs-libraries/redis/redis.service');
+    const storage = new Map<string,string>();
+    const get = jest.spyOn(ioRedis, 'get').mockImplementation(async key => storage.get(String(key)) ?? null);
+    const set = jest.spyOn(ioRedis, 'set').mockImplementation((async (key:string,value:string,...options:string[]) => {
+      if(options.includes('XX') && !storage.has(key) || options.includes('NX') && storage.has(key)) return null;
+      storage.set(key,value);
+      return 'OK';
+    }) as any);
+    const getdel = ioRedis.getdel;
+    ioRedis.getdel = (async (key:string) => {
+      const value = storage.get(key);
+      storage.delete(key);
+      return value ?? null;
+    }) as any;
+    const realFetch = global.fetch;
+    const mock = jest.spyOn(global,'fetch').mockImplementation(async (url,init) => {
+      const target=String(url);
+      if (target.startsWith(base)) return realFetch(url,init);
+      const params=init.body as URLSearchParams;
+      if (target === 'https://id.vk.ru/oauth2/auth') return Response.json({
+        access_token:'synthetic-access', refresh_token:'synthetic-refresh', user_id: 8,
+        expires_in:3600, scope:'wall photos', state:params.get('state')
+      });
+      const group = { id: 7, name:'Community', screen_name:'test' };
+      if (target.endsWith('/groups.get') && params.get('filter')==='editor') return Response.json({response:{items:[group]}});
+      if (target.endsWith('/groups.getById')) return Response.json({response:{groups:[group]}});
+      if (target.endsWith('/wall.get') || target.endsWith('/photos.getWallUploadServer')) return Response.json({response:{}});
+      throw Error('Unexpected request');
+    });
+    try {
+      const workspace = await provision();
+      const request={requestId:randomUUID(), externalWorkspaceId:input.externalWorkspaceId,actorExternalUserId:input.owner.externalUserId};
+      const status = async () => (await signed('vk-channel/status',request)).json();
+      const start = await signed('vk-channel/start',request);
+      expect(start.status).toBe(200);
+      const state = new URL((await start.json()).url).searchParams.get('state');
+      expect(state).toMatch(/^juls_vk_/);
+      expect(await status()).toEqual({state:'waiting'});
+      const complete = () => fetch(base+'/internal/juls/vk-channel/callback',{method:'POST',
+        headers:{'content-type':'application/json'},body:JSON.stringify({state,code:'synthetic',device:'test'})});
+      expect((await complete()).status).toBe(200);
+      expect((await complete()).status).toBe(400);
+      expect([...storage.values()].join('')).not.toContain('synthetic-access');
+      expect((await signed('vk-channel/status',{...request,actorExternalUserId:'foreign'})).status).toBe(403);
+      expect(await status()).toEqual({state:'ready',groups:[{id:'7',name:'Community'}]});
+      expect((await signed('vk-channel/connect',{...request,groupId:'5'})).status).toBe(400);
+      const where={organizationId:workspace.organizationId,providerIdentifier:'vk-community-oauth'};
+      expect(await prisma.integration.count({where})).toBe(0);
+      const connect=()=>signed('vk-channel/connect',{...request,groupId:'7'});
+      const result = await connect();
+      expect(result.status).toBe(200);
+      expect(await result.json()).toEqual({integrationId:expect.any(String),channelId:'7',name:'Community'});
+      expect(await prisma.integration.count({where})).toBe(1);
+      expect((await connect()).status).toBe(400);
+      expect(await status()).toEqual({state:'expired'});
+    } finally {
+      get.mockRestore(); set.mockRestore(); mock.mockRestore(); ioRedis.getdel=getdel;
+    }
+  });
+
   test('creates an isolated principal without email/password registration and audits it', async () => {
     const response = await signed('provision', input);
     expect(response.status).toBe(200);

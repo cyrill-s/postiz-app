@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsDefined,
+  IsUUID,
   IsString,
   Length,
   Matches,
@@ -62,4 +63,29 @@ export class JulsMaxChannelDto extends JulsHandoffDto {
   @IsString()
   @Matches(/^[1-9][0-9]{0,15}$/)
   maxUserId: string;
+}
+
+export class JulsVkDto extends JulsHandoffDto {
+  @IsUUID('4')
+  requestId: string;
+}
+
+export class JulsVkConnectDto extends JulsVkDto {
+  @IsString()
+  @Matches(/^[1-9][0-9]{0,15}$/)
+  groupId: string;
+}
+
+export class JulsVkCallbackDto {
+  @IsString()
+  @Matches(/^juls_vk_[A-Za-z0-9_-]{43}$/)
+  state: string;
+
+  @IsString()
+  @Length(0, 2048)
+  code: string;
+
+  @IsString()
+  @Length(0, 512)
+  device: string;
 }

@@ -1,3 +1,4 @@
+import { beginVk, stageVk, readVk, claimVk } from './juls-vk';
 import { HttpException, Injectable } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { sign } from 'jsonwebtoken';
@@ -8,6 +9,9 @@ import { julsConfiguration } from './juls-auth.guard';
 import {
   JulsHandoffDto,
   JulsMaxChannelDto,
+  JulsVkDto,
+  JulsVkConnectDto,
+  JulsVkCallbackDto,
   JulsProvisionDto,
   JulsWorkspaceDto,
 } from './juls.dto';
@@ -233,6 +237,80 @@ export class JulsWorkspaceService {
       });
       url.searchParams.set('ticket', ticket);
       return { url: url.toString(), expiresAt: expiresAt.toISOString() };
+    });
+  }
+
+  private async vkOwner(input: JulsVkDto) {
+    return this.locked(input.externalWorkspaceId, async (tx, workspace) => {
+      await this.active(tx, workspace);
+      if (workspace.externalOwnerId !== input.actorExternalUserId)
+        fail('actor_forbidden', 403);
+      return workspace.id;
+    });
+  }
+
+  async startVk(input: JulsVkDto) {
+    return beginVk(await this.vkOwner(input), input);
+  }
+
+  async vkStatus(input: JulsVkDto) {
+    return readVk(await this.vkOwner(input), input);
+  }
+
+  async vkCallback(input: JulsVkCallbackDto) {
+    return stageVk(input);
+  }
+
+  async connectVk(input: JulsVkConnectDto) {
+    const id = await this.vkOwner(input);
+    const verified = await claimVk(id, input);
+    return this.locked(input.externalWorkspaceId, async (tx, workspace) => {
+      await this.active(tx, workspace);
+      if (
+        workspace.id !== id ||
+        workspace.externalOwnerId !== input.actorExternalUserId
+      )
+        fail('actor_forbidden', 403);
+      const data = {
+        providerIdentifier: 'vk-community-oauth',
+        type: 'social',
+        name: verified.name,
+        picture: verified.picture || undefined,
+        token: verified.accessToken,
+        refreshToken: verified.refreshToken,
+        tokenExpiration: new Date(Date.now() + verified.expiresIn * 1000),
+        profile: verified.username,
+        disabled: false,
+        deletedAt: null,
+        refreshNeeded: false,
+      };
+      const integration = await tx.integration.upsert({
+        where: {
+          organizationId_internalId: {
+            organizationId: workspace.organizationId,
+            internalId: verified.id,
+          },
+        },
+        create: {
+          ...data,
+          organizationId: workspace.organizationId,
+          internalId: verified.id,
+          rootInternalId: verified.id,
+        },
+        update: data,
+      });
+      await tx.julsAuditEvent.create({
+        data: {
+          workspaceId: id,
+          action: 'vk_channel_connected',
+          actorId: input.actorExternalUserId,
+        },
+      });
+      return {
+        integrationId: integration.id,
+        channelId: input.groupId,
+        name: integration.name,
+      };
     });
   }
 

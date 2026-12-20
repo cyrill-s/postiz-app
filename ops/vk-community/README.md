@@ -113,3 +113,19 @@ returns the same sole community channel; encrypted storage was verified by
 decryption in server memory. Replaying the consumed nonce is rejected. The
 local temporary token file was removed. Live test post 148 still requires the
 manual cleanup requested above.
+
+## First connection from Juls via VK ID
+
+Juls uses the dedicated VK ID application with wall and photos. The signed
+POST routes under /internal/juls/vk-channel use the workspace owner and a
+fresh requestId (UUID v4). Start returns a PKCE consent URL. The registered
+/integrations/social/vk callback sends only Juls-prefixed state, code and
+device to the one-use public callback. It stages an encrypted grant in
+Redis for the remaining part of the original 15 minutes. Status exposes
+only the first 100 communities returned by groups.get with filter=editor
+and their display names. More than 100 managed communities are outside
+the pilot. Connect accepts only a listed groupId and rechecks access to
+postponed posts and photo upload, along with current workspace ownership.
+One consent connects one community. Restart for an expired or consumed
+request. The existing manual community key and Postiz reconnect flow
+remain separate. No migration or additional credentials are required.

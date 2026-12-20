@@ -9,7 +9,10 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { continueProviderList } from '@gitroom/frontend/components/new-launch/providers/continue-provider/list';
 import { IntegrationContext } from '@gitroom/frontend/components/launches/helpers/use.integration';
 import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
-import { VK_COMMUNITY_OAUTH_STATE_PREFIX } from '@gitroom/helpers/utils/vk.oauth';
+import {
+  JULS_VK_STATE_PREFIX,
+  VK_COMMUNITY_OAUTH_STATE_PREFIX,
+} from '@gitroom/helpers/utils/vk.oauth';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { ToolTip } from '@gitroom/frontend/components/layout/top.tip';
 import useSWR from 'swr';
@@ -48,6 +51,10 @@ export const ContinueIntegration: FC<{
   logged: boolean;
 }> = (props) => {
   const { searchParams, logged } = props;
+  const julsVk =
+    props.provider === 'vk' &&
+    typeof searchParams.state === 'string' &&
+    searchParams.state.startsWith(JULS_VK_STATE_PREFIX);
   // Both VK apps use the registered callback. The API validates the OAuth state.
   const provider =
     props.provider === 'vk' &&
@@ -136,6 +143,33 @@ export const ContinueIntegration: FC<{
 
   useEffect(() => {
     (async () => {
+      if (julsVk) {
+        try {
+          const result = await fetch('/internal/juls/vk-channel/callback', {
+            method: 'POST',
+            body: JSON.stringify({
+              state: searchParams.state,
+              code: searchParams.code || '',
+              device: searchParams.device_id || '',
+            }),
+          });
+          if (result.ok && (await result.json()).ready) {
+            setSuccessState({
+              message:
+                'Вернитесь в Juls → Каналы публикации и выберите сообщество.',
+            });
+            return;
+          }
+        } catch {
+          /* Show the same recovery guidance for a lost response. */
+        }
+        setErrorMessage(
+          'Вернитесь в Juls и проверьте подключение ВКонтакте. Если список не появился, начните заново.'
+        );
+        setError(true);
+        return;
+      }
+
       const timezone = String(newDayjs().utcOffset());
 
       // Try public endpoint first (handles both public and fallback scenarios)
@@ -319,9 +353,7 @@ export const ContinueIntegration: FC<{
                   } channels added, ${failed[0].error}`
                 )
               : 'Channel Added'
-          }${
-            twoStepState.onboarding ? '&onboarding=true' : ''
-          }`,
+          }${twoStepState.onboarding ? '&onboarding=true' : ''}`,
           twoStepState.returnURL,
           'Channel Added'
         );
@@ -414,7 +446,9 @@ export const ContinueIntegration: FC<{
             </svg>
           </div>
           <div className="text-[28px] font-semibold mb-[12px]">
-            {t('channel_connected', 'Channel Connected!')}
+            {julsVk
+              ? 'Вход через VK ID выполнен'
+              : t('channel_connected', 'Channel Connected!')}
           </div>
           <div className="text-[16px] text-gray-400 max-w-[400px]">
             {successState.message ||
@@ -452,7 +486,9 @@ export const ContinueIntegration: FC<{
             </svg>
           </div>
           <div className="text-[28px] font-semibold mb-[12px]">
-            {t('could_not_add_provider', 'Could not add provider')}
+            {julsVk
+              ? 'Вход через VK ID не подтверждён'
+              : t('could_not_add_provider', 'Could not add provider')}
           </div>
           <div className="text-[16px] text-gray-400 max-w-[400px]">
             {errorMessage ||
@@ -461,7 +497,7 @@ export const ContinueIntegration: FC<{
                 'An error occurred. Please try again.'
               )}
           </div>
-          {logged && <Redirect url="/launches" delay={3000} />}
+          {logged && !julsVk && <Redirect url="/launches" delay={3000} />}
         </div>
       </div>
     );
