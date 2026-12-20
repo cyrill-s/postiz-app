@@ -1,5 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { VK_COMMUNITY_OAUTH_STATE_PREFIX } from '@gitroom/helpers/utils/vk.oauth';
+import {
+  JULS_VK_STATE_PREFIX,
+  VK_COMMUNITY_OAUTH_STATE_PREFIX,
+} from '@gitroom/helpers/utils/vk.oauth';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import {
@@ -69,10 +72,7 @@ export class VkCommunityOAuthProvider
   }
 
   private redirectUri() {
-    return new URL(
-      '/integrations/social/vk',
-      process.env.FRONTEND_URL
-    ).href;
+    return new URL('/integrations/social/vk', process.env.FRONTEND_URL).href;
   }
 
   private groupFromChannel(id = '') {
@@ -80,8 +80,15 @@ export class VkCommunityOAuthProvider
   }
 
   async generateAuthUrl() {
-    const state =
-      VK_COMMUNITY_OAUTH_STATE_PREFIX + randomBytes(32).toString('base64url');
+    return this.authorization(VK_COMMUNITY_OAUTH_STATE_PREFIX);
+  }
+
+  async startJuls() {
+    return this.authorization(JULS_VK_STATE_PREFIX);
+  }
+
+  private authorization(prefix: string) {
+    const state = prefix + randomBytes(32).toString('base64url');
     const codeVerifier = randomBytes(64).toString('base64url');
     const authorize = new URL('https://id.vk.ru/authorize');
     authorize.search = new URLSearchParams({
@@ -114,20 +121,95 @@ export class VkCommunityOAuthProvider
       );
     }
 
+    return this.verifyGroup(
+      group,
+      await this.authorizePublisher(
+        code,
+        device,
+        params.state,
+        params.codeVerifier
+      )
+    );
+  }
+
+  private async authorizePublisher(
+    code: string,
+    device: string,
+    state: string,
+    verifier: string
+  ) {
     const app = this.clientId();
     const tokens = await this.exchange({
       grant_type: 'authorization_code',
       client_id: app,
       redirect_uri: this.redirectUri(),
       code,
-      code_verifier: params.codeVerifier,
+      code_verifier: verifier,
       device_id: device,
-      state: params.state,
+      state,
     });
     if (!Number.isSafeInteger(tokens.user_id)) {
       throw new NotEnoughScopes('VK ID не подтвердил аккаунт.');
     }
 
+    return {
+      app,
+      device,
+      tokens,
+      expiresAt: Date.now() + tokens.expires_in * 1000,
+    };
+  }
+
+  async julsCommunities(
+    code: string,
+    device: string,
+    state: string,
+    verifier: string
+  ) {
+    const grant = await this.authorizePublisher(code, device, state, verifier);
+    const managed = await this.api<{ items: Community[] }>(
+      'groups.get',
+      grant.tokens.access_token,
+      {
+        filter: 'editor',
+        extended: '1',
+        count: '100',
+      }
+    );
+    const groups = managed.items
+      .filter(
+        (g) =>
+          Number.isSafeInteger(g.id) &&
+          g.id > 0 &&
+          typeof g.name === 'string' &&
+          g.name.trim()
+      )
+      .map((g) => ({ id: String(g.id), name: g.name }));
+    return {
+      groups,
+      encrypted: AuthService.fixedEncryption(JSON.stringify(grant)),
+    };
+  }
+
+  async verifyJulsCommunity(group: string, encrypted: string) {
+    return this.verifyGroup(
+      group,
+      JSON.parse(AuthService.fixedDecryption(encrypted))
+    );
+  }
+
+  private async verifyGroup(
+    group: string,
+    grant: {
+      app: string;
+      device: string;
+      tokens: OAuthToken;
+      expiresAt: number;
+    }
+  ) {
+    const { app, device, tokens } = grant;
+    if (app !== this.clientId() || Date.now() >= grant.expiresAt)
+      throw new NotEnoughScopes('Истёк доступ к VK ID.');
     const user = Number(tokens.user_id);
     const token = tokens.access_token;
     let metadata: Community | undefined;
@@ -158,6 +240,7 @@ export class VkCommunityOAuthProvider
 
     return {
       ...this.credentials(tokens, { app, group, user, device }),
+      expiresIn: Math.ceil((grant.expiresAt - Date.now()) / 1000),
       name: metadata.name,
       username: metadata.screen_name,
       picture: metadata.photo_200,
@@ -320,14 +403,25 @@ export class VkCommunityOAuthProvider
       type: jpeg ? 'image/jpeg' : 'image/png',
     });
     for (let attempt = 0; attempt < 5; attempt++) {
-      if (attempt) await new Promise((resolve) => setTimeout(resolve, attempt * 500));
-      const receipt = await this.uploadToFreshServer(group, accessToken, file, jpeg);
+      if (attempt)
+        await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+      const receipt = await this.uploadToFreshServer(
+        group,
+        accessToken,
+        file,
+        jpeg
+      );
       if (receipt) return this.savePhoto(publisher, receipt);
     }
     this.fail('VK не подтвердил загрузку фотографии после пяти попыток.');
   }
 
-  private async uploadToFreshServer(group: string, accessToken: string, file: Blob, jpeg: boolean) {
+  private async uploadToFreshServer(
+    group: string,
+    accessToken: string,
+    file: Blob,
+    jpeg: boolean
+  ) {
     const { upload_url } = await this.api<{ upload_url: string }>(
       'photos.getWallUploadServer',
       accessToken,
@@ -350,11 +444,7 @@ export class VkCommunityOAuthProvider
     }
 
     const form = new FormData();
-    form.append(
-      'photo',
-      file,
-      jpeg ? 'photo.jpg' : 'photo.png'
-    );
+    form.append('photo', file, jpeg ? 'photo.jpg' : 'photo.png');
     const uploaded = await fetch(target, {
       method: 'POST',
       body: form,
@@ -369,15 +459,23 @@ export class VkCommunityOAuthProvider
       this.fail(`VK отклонил загрузку фотографии (HTTP ${uploaded.status}).`);
     }
     const { server, photo, hash } = await uploaded.json();
-    if (!server || !photo || photo === '[]' || !hash)
-      return undefined;
+    if (!server || !photo || photo === '[]' || !hash) return undefined;
 
     return { server: String(server), photo: String(photo), hash: String(hash) };
   }
 
-  private async savePhoto({ group, user, accessToken }: Publisher, { photo, hash, server }: {
-    photo: string; hash: string; server: string;
-  }) {
+  private async savePhoto(
+    { group, user, accessToken }: Publisher,
+    {
+      photo,
+      hash,
+      server,
+    }: {
+      photo: string;
+      hash: string;
+      server: string;
+    }
+  ) {
     const [saved] = await this.api<Array<{ id: number; owner_id: number }>>(
       'photos.saveWallPhoto',
       accessToken,
