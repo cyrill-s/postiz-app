@@ -18,6 +18,10 @@ import { JulsWorkspaceService } from '@gitroom/backend/services/juls/juls-worksp
 import {
   JulsHandoffDto,
   JulsMaxChannelDto,
+  JulsMetaDto,
+  JulsMetaStartDto,
+  JulsMetaCallbackDto,
+  JulsMetaConnectDto,
   JulsVkDto,
   JulsVkConnectDto,
   JulsVkCallbackDto,
@@ -62,6 +66,27 @@ export class JulsController {
     return this.workspaces.connectMaxChannel(body);
   }
 
+  @Post('/meta-channel/start')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  startMeta(@Body() body: JulsMetaStartDto) {
+    return this.workspaces.startMeta(body);
+  }
+
+  @Post('/meta-channel/status')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  metaStatus(@Body() body: JulsMetaDto) {
+    return this.workspaces.metaStatus(body);
+  }
+
+  @Post('/meta-channel/connect')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  connectMeta(@Body() body: JulsMetaConnectDto) {
+    return this.workspaces.connectMeta(body);
+  }
+
   @Post('/vk-channel/start')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
@@ -95,6 +120,14 @@ export class JulsController {
 @Controller('/internal/juls')
 export class JulsSessionController {
   constructor(private readonly workspaces: JulsWorkspaceService) {}
+
+  @Post('/meta-channel/callback')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
+  metaCallback(@Body() body: JulsMetaCallbackDto) {
+    return this.workspaces.metaCallback(body);
+  }
 
   @Post('/vk-channel/callback')
   @HttpCode(200)

@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { EncryptionService } from '@gitroom/nestjs-libraries/services/encryption.service';
 import { createHash, createHmac, randomUUID } from 'crypto';
 import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
@@ -145,7 +146,7 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
         redirectUrl: 'https://juls.example.test/oauth/postiz/callback',
       },
     });
-    service = new JulsWorkspaceService(prisma);
+    service = new JulsWorkspaceService(prisma, new EncryptionService());
     oauth = new OAuthService(
       new OAuthRepository(
         new PrismaRepository(prisma),
@@ -183,6 +184,161 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
       organization: { name: 'Example workspace' },
     };
   });
+
+  test.each(['threads', 'instagram-standalone'])(
+    'Juls %s stages only publishing rights and requires the initiating owner',
+    async (provider) => {
+      process.env.THREADS_APP_ID = 'threads-app';
+      process.env.INSTAGRAM_APP_ID = 'instagram-app';
+      process.env.AUTOMATIONS_VERIFY_TOKEN = 'synthetic';
+      const scopes =
+        provider === 'threads'
+          ? ['threads_basic', 'threads_content_publish']
+          : ['instagram_business_basic', 'instagram_business_content_publish'];
+      const { ioRedis } = await import(
+        '@gitroom/nestjs-libraries/redis/redis.service'
+      );
+      const storage = new Map<string, string>();
+      const get = jest
+        .spyOn(ioRedis, 'get')
+        .mockImplementation(async (key) => storage.get(String(key)) ?? null);
+      const set = jest
+        .spyOn(ioRedis, 'set')
+        .mockImplementation(async (key, value, ...options) => {
+          if (options.includes('XX') && !storage.has(String(key))) return null;
+          storage.set(String(key), String(value));
+          return 'OK' as const;
+        });
+      const previous = ioRedis.getdel;
+      Object.assign(ioRedis, {
+        getdel: async (key: string) => {
+          const v = storage.get(key);
+          storage.delete(key);
+          return v ?? null;
+        },
+      });
+      const real = global.fetch;
+      const mock = jest
+        .spyOn(global, 'fetch')
+        .mockImplementation(async (url, init) => {
+          if (String(url).startsWith(base)) return real(url, init);
+          const target = new URL(String(url));
+          if (target.pathname === '/oauth/access_token') {
+            expect(init.method).toBe('POST');
+            const body = init.body as URLSearchParams;
+            expect(body.get('code')).toBe('test+code');
+            expect(body.get('redirect_uri')).toBe(
+              'https://redirectmeto.com/http://localhost:4200/integrations/social/' +
+                provider
+            );
+            return Response.json({
+              access_token: 'short',
+              permissions: scopes,
+            });
+          }
+          if (target.pathname === '/access_token')
+            return Response.json({ access_token: 'long-secret' });
+          if (target.pathname.endsWith('/me'))
+            return Response.json({
+              id: '126',
+              user_id: '126',
+              username: 'sample',
+            });
+          if (target.pathname === '/debug_token')
+            return Response.json({ data: { is_valid: true, scopes } });
+          throw new Error('Unexpected request');
+        });
+      try {
+        const org = await provision();
+        const request = {
+          externalWorkspaceId: input.externalWorkspaceId,
+          actorExternalUserId: input.owner.externalUserId,
+          provider,
+        };
+        const start = async () => {
+          const result = await signed('meta-channel/start', {
+            ...request,
+            channel: 'telegram',
+          });
+          expect(result.status).toBe(200);
+          const url = new URL((await result.json()).url);
+          expect(url.searchParams.get('scope')).toBe(scopes.join(','));
+          return url.searchParams.get('state');
+        };
+        const callback = (
+          state: string,
+          code = 'test+code',
+          network = provider
+        ) =>
+          real(base + '/internal/juls/meta-channel/callback', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ provider: network, state, code }),
+          });
+        const status = async () =>
+          (await signed('meta-channel/status', request)).json();
+        const first = await start();
+        expect((await callback(first, '')).status).toBe(400);
+        expect(await status()).toEqual({ state: 'failed' });
+        const expired = await start();
+        for (const key of storage.keys())
+          if (key.startsWith('juls:meta:grant:')) storage.delete(key);
+        expect(await status()).toEqual({ state: 'expired' });
+        expect((await callback(expired)).status).toBe(400);
+        const stale = await start();
+        const state = await start();
+        expect((await callback(stale)).status).toBe(400);
+        expect(
+          (
+            await callback(
+              state,
+              'test+code',
+              provider === 'threads' ? 'instagram-standalone' : 'threads'
+            )
+          ).status
+        ).toBe(400);
+        expect((await callback(state)).status).toBe(200);
+        expect((await callback(state)).status).toBe(400);
+        const result = await status();
+        expect(result).toEqual({
+          state: 'ready',
+          username: 'sample',
+          requestId: expect.any(String),
+        });
+        expect([...storage.values()].join('')).not.toContain('long-secret');
+        const where = {
+          organizationId: org.organizationId,
+          providerIdentifier: provider,
+        };
+        expect(await prisma.integration.count({ where })).toBe(0);
+        const connect = (extra: object = {}) =>
+          signed('meta-channel/connect', {
+            ...request,
+            requestId: result.requestId,
+            ...extra,
+          });
+        expect((await connect({ actorExternalUserId: 'foreign' })).status).toBe(
+          403
+        );
+        const other = { ...input, externalWorkspaceId: 'ws_' + randomUUID() };
+        expect((await signed('provision', other)).status).toBe(200);
+        expect(
+          (await connect({ externalWorkspaceId: other.externalWorkspaceId }))
+            .status
+        ).toBe(400);
+        expect((await connect({ requestId: randomUUID() })).status).toBe(400);
+        expect((await connect()).status).toBe(200);
+        expect((await connect()).status).toBe(409);
+        expect(await prisma.integration.count({ where })).toBe(1);
+      } finally {
+        get.mockRestore();
+        set.mockRestore();
+        ioRedis.getdel = previous;
+        mock.mockRestore();
+        delete process.env.AUTOMATIONS_VERIFY_TOKEN;
+      }
+    }
+  );
 
   test('VK grant is staged once, scoped to the owner, and bound only after selection', async () => {
     process.env.VK_COMMUNITY_OAUTH_CLIENT_ID = '12345';

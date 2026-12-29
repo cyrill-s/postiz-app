@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsDefined,
+  IsIn,
   IsUUID,
   IsString,
   Length,
@@ -88,4 +89,34 @@ export class JulsVkCallbackDto {
   @IsString()
   @Length(0, 512)
   device: string;
+}
+
+export class JulsMetaProviderDto {
+  @IsIn(['instagram-standalone', 'threads'])
+  provider: 'instagram-standalone' | 'threads';
+}
+
+export class JulsMetaDto extends JulsHandoffDto {
+  @IsIn(['instagram-standalone', 'threads'])
+  provider: JulsMetaProviderDto['provider'];
+}
+
+export class JulsMetaStartDto extends JulsMetaDto {
+  @IsIn(['telegram', 'max'])
+  channel: 'telegram' | 'max';
+}
+
+export class JulsMetaConnectDto extends JulsMetaDto {
+  @IsUUID('4')
+  requestId: string;
+}
+
+export class JulsMetaCallbackDto extends JulsMetaProviderDto {
+  @IsString()
+  @Matches(/^juls_meta_(telegram|max)_[A-Za-z0-9_-]{43}$/)
+  state: string;
+
+  @IsString()
+  @Length(0, 2048)
+  code: string;
 }

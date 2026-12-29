@@ -1,3 +1,8 @@
+import { beginMeta, stageMeta, readMeta, claimMeta } from './juls-meta';
+import {
+  EncryptionService,
+  integrationEncryptedFields,
+} from '@gitroom/nestjs-libraries/services/encryption.service';
 import { beginVk, stageVk, readVk, claimVk } from './juls-vk';
 import { HttpException, Injectable } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'crypto';
@@ -9,6 +14,10 @@ import { julsConfiguration } from './juls-auth.guard';
 import {
   JulsHandoffDto,
   JulsMaxChannelDto,
+  JulsMetaDto,
+  JulsMetaStartDto,
+  JulsMetaCallbackDto,
+  JulsMetaConnectDto,
   JulsVkDto,
   JulsVkConnectDto,
   JulsVkCallbackDto,
@@ -25,7 +34,10 @@ const fail = (error: string, status = 409): never => {
 
 @Injectable()
 export class JulsWorkspaceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly encryption: EncryptionService
+  ) {}
 
   // Every lifecycle operation takes the same lock, including a revoke before creation.
   private async locked<T>(
@@ -237,6 +249,91 @@ export class JulsWorkspaceService {
       });
       url.searchParams.set('ticket', ticket);
       return { url: url.toString(), expiresAt: expiresAt.toISOString() };
+    });
+  }
+
+  private metaOwner<T>(
+    input: JulsMetaDto,
+    run: (tx: Prisma.TransactionClient, workspace: JulsWorkspace) => Promise<T>
+  ) {
+    return this.locked(input.externalWorkspaceId, async (tx, workspace) => {
+      await this.active(tx, workspace);
+      if (workspace.externalOwnerId !== input.actorExternalUserId)
+        fail('actor_forbidden', 403);
+      return run(tx, workspace);
+    });
+  }
+
+  startMeta(input: JulsMetaStartDto) {
+    return this.metaOwner(input, (_, workspace) =>
+      beginMeta(workspace.id, input)
+    );
+  }
+
+  metaCallback(input: JulsMetaCallbackDto) {
+    return stageMeta(input);
+  }
+
+  metaStatus(input: JulsMetaDto) {
+    return this.metaOwner(input, (_, workspace) =>
+      readMeta(workspace.id, input)
+    );
+  }
+
+  connectMeta(input: JulsMetaConnectDto) {
+    return this.metaOwner(input, async (tx, workspace) => {
+      const organizationId = workspace.organizationId;
+      const providerIdentifier = input.provider;
+      const existing = await tx.integration.findFirst({
+        where: { organizationId, providerIdentifier, deletedAt: null },
+      });
+      if (existing) fail('already_connected');
+      const auth = await claimMeta(workspace.id, input);
+      const data = await this.encryption.encryptFields(
+        {
+          token: auth.accessToken,
+          refreshToken: auth.refreshToken,
+          name: auth.name || auth.username,
+          profile: auth.username,
+          picture: auth.picture || null,
+          tokenExpiration: new Date(auth.expiresAt),
+          scopes: JSON.stringify(auth.scopes),
+          disabled: false,
+          deletedAt: null,
+          refreshNeeded: false,
+          rootInternalId: auth.id,
+        },
+        integrationEncryptedFields
+      );
+      const prior = await tx.integration.findUnique({
+        where: {
+          organizationId_internalId: { organizationId, internalId: auth.id },
+        },
+      });
+      if (
+        prior &&
+        (prior.providerIdentifier !== providerIdentifier || !prior.deletedAt)
+      )
+        fail('already_connected');
+      const integration = prior
+        ? await tx.integration.update({ where: { id: prior.id }, data })
+        : await tx.integration.create({
+            data: {
+              ...data,
+              organizationId,
+              providerIdentifier,
+              internalId: auth.id,
+              type: 'social',
+            },
+          });
+      await tx.julsAuditEvent.create({
+        data: {
+          workspaceId: workspace.id,
+          actorId: input.actorExternalUserId,
+          action: 'meta_channel_connected',
+        },
+      });
+      return { integrationId: integration.id };
     });
   }
 

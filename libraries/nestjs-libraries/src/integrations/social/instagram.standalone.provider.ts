@@ -172,16 +172,12 @@ export class InstagramStandaloneProvider
     ).json();
 
     if (!getAccessToken.access_token) {
-      console.error(
-        'Instagram standalone token exchange failed:',
-        JSON.stringify(getAccessToken)
-      );
       throw new Error(
         getAccessToken.error_message || 'Instagram token exchange failed'
       );
     }
 
-    const { access_token, expires_in, ...all } = await (
+    const { access_token } = await (
       await fetch(
         'https://graph.instagram.com/access_token' +
           '?grant_type=ig_exchange_token' +
@@ -191,32 +187,8 @@ export class InstagramStandaloneProvider
       )
     ).json();
 
-    try {
-      this.checkScopes(this.scopes, getAccessToken.permissions);
-    } catch (err) {
-      const { access_token: shortLivedToken, ...exchange } = getAccessToken;
-      let me: string | undefined;
-      try {
-        me = !access_token
-          ? undefined
-          : await (
-              await fetch(
-                `https://graph.instagram.com/${META_GRAPH_API_VERSION}/me?fields=user_id,username&access_token=${access_token}`
-              )
-            ).text();
-      } catch (e) {
-        me = String(e);
-      }
-      console.error(
-        'Instagram standalone scope check failed:',
-        JSON.stringify({
-          ...exchange,
-          longLived: { hasToken: !!access_token, expires_in, ...all },
-          me,
-        })
-      );
-      throw err;
-    }
+    this.checkScopes(this.scopes, getAccessToken.permissions);
+    if (!access_token) throw new Error('Instagram token exchange failed');
 
     const { user_id, name, username, profile_picture_url } = await (
       await fetch(
