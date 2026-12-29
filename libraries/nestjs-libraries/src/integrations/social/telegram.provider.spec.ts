@@ -33,13 +33,56 @@ describe('Telegram publishing', () => {
     jest.restoreAllMocks();
     delete process.env.TELEGRAM_WEBHOOK_SECRET;
   });
+  it('sends URL buttons and preview preferences with the text', async () => {
+    const button = { text: 'Каталог', url: 'https://example.org/ref' };
+    bot().sendMessage.mockResolvedValue({ message_id: 7 });
+    await new TelegramProvider().post('channel', '-100123', [
+      {
+        id: 'test',
+        message: 'Пост',
+        settings: { linkButtons: [button], hideLinkPreview: true },
+      },
+    ]);
+    expect(bot().sendMessage).toHaveBeenCalledWith(
+      '-100123',
+      'Пост',
+      expect.objectContaining({
+        reply_markup: { inline_keyboard: [[button]] },
+        disable_web_page_preview: true,
+      })
+    );
+  });
+  it('keeps buttons on a photo without text and refuses an unsplittable album', async () => {
+    const button = { text: 'Открыть', url: 'https://example.org/ref' };
+    const photo = { type: 'image' as const, path: 'https://example.org/a.jpg' };
+    const post = {
+      id: 'media-only',
+      message: '',
+      settings: { separateText: true, linkButtons: [button] },
+      media: [photo],
+    };
+    bot().sendPhoto.mockResolvedValue({ message_id: 7 });
+    const provider = new TelegramProvider();
+    await provider.post('channel', '-100123', [post]);
+    expect(bot().sendPhoto.mock.calls[0][2].reply_markup).toEqual({
+      inline_keyboard: [[button]],
+    });
+    await expect(
+      provider.post('channel', '-100123', [{ ...post, media: [photo, photo] }])
+    ).rejects.toThrow(/альбома/);
+    expect(bot().sendMediaGroup).not.toHaveBeenCalled();
+  });
   it('sends media once and retries only the full formatted text after a rejected text message', async () => {
     let saved: TelegramDeliveryState | null = null;
     const post = {
       id: 'post-1',
       message: '<b>Текст</b>',
       sourceHtml: '<p><strong>Текст</strong></p>',
-      settings: { separateText: true },
+      settings: {
+        separateText: true,
+        photoSpoiler: true,
+        linkButtons: [{ text: 'Открыть', url: 'https://example.org/ref' }],
+      },
       media: [
         { type: 'image' as const, path: 'https://example.org/photo.jpg' },
       ],
@@ -68,9 +111,10 @@ describe('Telegram publishing', () => {
     expect(bot().sendPhoto).toHaveBeenCalledWith(
       '-100123',
       'https://example.org/photo.jpg',
-      expect.objectContaining({ caption: '' }),
+      expect.objectContaining({ caption: '', has_spoiler: true }),
       expect.anything()
     );
+    expect(bot().sendPhoto.mock.calls[0][2]).not.toHaveProperty('reply_markup');
     bot().sendMessage.mockResolvedValue({ message_id: 11 });
     const result = await new TelegramProvider().post('channel', '-100123', [
       post,
@@ -79,7 +123,10 @@ describe('Telegram publishing', () => {
     expect(bot().sendMessage).toHaveBeenLastCalledWith(
       '-100123',
       '<b>Текст</b>',
-      { parse_mode: 'HTML' }
+      {
+        parse_mode: 'HTML',
+        reply_markup: { inline_keyboard: [post.settings.linkButtons] },
+      }
     );
     expect(result[0]).toMatchObject({
       id: 'post-1',
@@ -335,11 +382,18 @@ describe('Telegram publishing', () => {
     jest.useFakeTimers();
     discussion();
     jest.spyOn(TelegramUpdates.prototype, 'connection').mockResolvedValue({
-      chatId: -100123, messageId: 7, updateId: 99,
+      chatId: -100123,
+      messageId: 7,
+      updateId: 99,
     });
-    bot().getChatMember.mockResolvedValue({ status: 'administrator', can_delete_messages: true });
+    bot().getChatMember.mockResolvedValue({
+      status: 'administrator',
+      can_delete_messages: true,
+    });
     bot().sendMessage.mockResolvedValue({ message_id: 8 });
-    expect(await new TelegramProvider().getBotId({ word: 'abcd' })).toEqual({ chatId: -100123 });
+    expect(await new TelegramProvider().getBotId({ word: 'abcd' })).toEqual({
+      chatId: -100123,
+    });
     expect(bot().getUpdates).not.toHaveBeenCalled();
     expect(bot().deleteMessage).toHaveBeenCalledWith(-100123, 7);
     await jest.advanceTimersByTimeAsync(10000);

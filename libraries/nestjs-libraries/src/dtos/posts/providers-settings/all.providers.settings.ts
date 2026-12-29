@@ -1,4 +1,4 @@
-import { TelegramSettingsDto } from './telegram.dto';
+import { TelegramSettingsDto, LinkSettingsDto } from './telegram.dto';
 import { RedditSettingsDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/reddit.dto';
 import { PinterestSettingsDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/pinterest.dto';
 import { YoutubeSettingsDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/youtube.settings.dto';
@@ -58,7 +58,7 @@ export type AllProvidersSettings =
   | ProviderExtension<'mastodon', None>
   | ProviderExtension<'bluesky', None>
   | ProviderExtension<'telegram', TelegramSettingsDto>
-  | ProviderExtension<'max', None>
+  | ProviderExtension<'max', LinkSettingsDto>
   | ProviderExtension<'nostr', None>
   | ProviderExtension<'moltbook', MoltbookDto>
   | ProviderExtension<'vk', None>
@@ -102,7 +102,7 @@ export const allProviders = (setEmpty?: any) => {
     { value: ThreadsDto, name: 'threads' },
     { value: setEmpty, name: 'mastodon' },
     { value: setEmpty, name: 'bluesky' },
-    { value: setEmpty, name: 'max' },
+    { value: LinkSettingsDto, name: 'max' },
     { value: setEmpty, name: 'nostr' },
     { value: setEmpty, name: 'vk' },
     { value: setEmpty, name: 'vk-community' },

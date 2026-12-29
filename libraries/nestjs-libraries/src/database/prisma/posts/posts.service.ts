@@ -869,7 +869,7 @@ export class PostsService {
     };
   }
 
-  private publicPostGroupResponse(group: string, all: Post[]) {
+  private publicPostGroupResponse(group: string, all: (Post & { integration: { providerIdentifier: string } })[]) {
     const roots = all
       .filter((post) => !post.parentPostId && !post.deletedAt)
       .sort((a, b) => a.id.localeCompare(b.id));
@@ -889,6 +889,7 @@ export class PostsService {
           id: post.id,
           integrationId: post.integrationId,
           content: post.content,
+          platform: post.integration.providerIdentifier,
           imageCount: Array.isArray(images) ? images.length : 0,
           state: post.state,
           publishDate: dayjs.utc(post.publishDate).toISOString(),

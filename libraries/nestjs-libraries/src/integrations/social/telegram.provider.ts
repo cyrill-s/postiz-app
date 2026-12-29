@@ -42,7 +42,16 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     return 4096;
   }
 
-  override async checkValidity(posts: Array<Array<{ path: string }>>) {
+  override async checkValidity(
+    posts: Array<Array<{ path: string }>>,
+    settings?: TelegramSettingsDto
+  ) {
+    if (
+      settings?.linkButtons?.length &&
+      posts[0]?.length > 1 &&
+      !settings.separateText
+    )
+      return 'Telegram: добавьте ссылки в подпись альбома или отправьте текст отдельно.';
     return posts.slice(1).some((media) => media.length > 10)
       ? 'Telegram: не более 10 файлов в одном комментарии.'
       : (true as const);
@@ -281,10 +290,37 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
         `Telegram text exceeds ${limit} characters.`
       );
     const processedMedia = this.processMedia(mediaFiles);
+    const settings: TelegramSettingsDto = message.settings ?? {};
+    const links = replyToMessageId ? undefined : settings.linkButtons;
+    if (links?.length && processedMedia.length > 1)
+      throw new BadBody(
+        this.identifier,
+        '{}',
+        '{}',
+        'Telegram: добавьте ссылки в подпись альбома или отправьте текст отдельно.'
+      );
+    const keyboard = links?.length
+      ? {
+          reply_markup: {
+            inline_keyboard: links.map(({ text, url }) => [{ text, url }]),
+          },
+        }
+      : {};
+    const photoOptions = (type: string, caption: boolean) =>
+      type === 'document'
+        ? {}
+        : {
+            ...(settings.photoSpoiler ? { has_spoiler: true } : {}),
+            ...(settings.captionAbove && text && caption
+              ? { show_caption_above_media: true }
+              : {}),
+          };
 
     // if there's no media, bot sends a text message only
     if (processedMedia.length === 0) {
       const response = await telegramBot.sendMessage(accessToken, text, {
+        ...keyboard,
+        ...(settings.hideLinkPreview ? { disable_web_page_preview: true } : {}),
         parse_mode: 'HTML',
         ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}),
       });
@@ -294,6 +330,8 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     else if (processedMedia.length === 1) {
       const media = processedMedia[0];
       const options = {
+        ...keyboard,
+        ...photoOptions(media.type, true),
         caption: text,
         parse_mode: 'HTML' as const,
         ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}),
@@ -328,6 +366,7 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
         const mediaGroup = mediaGroups[i].map((m, index) => ({
           type: m.type === 'document' ? 'document' : m.type, // Documents are not allowed in media groups
           media: m.media,
+          ...photoOptions(m.type, i === 0 && index === 0),
           caption: i === 0 && index === 0 ? text : undefined,
           parse_mode: 'HTML',
         }));
@@ -408,7 +447,12 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
       try {
         mediaMessageId = (await this.sendMessage(
           accessToken,
-          { ...post, message: '', sourceHtml: '' },
+          {
+            ...post,
+            message: '',
+            sourceHtml: '',
+            settings: { ...post.settings, linkButtons: undefined },
+          },
           replyToId
         ))!;
       } catch (error) {
@@ -534,7 +578,11 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
         targetChat,
         {
           ...commentPost,
-          settings: { ...commentPost.settings, separateText: false },
+          settings: {
+            ...commentPost.settings,
+            linkButtons: undefined,
+            separateText: false,
+          },
         },
         replyToId
       );

@@ -174,6 +174,26 @@ export function compileSocialContent(
       return result;
     }
     if (inCode) return literal(body.text, rich);
+    if (platform === 'telegram' && tag === 'span') {
+      const time = attribute(element, 'data-time');
+      const emoji = attribute(element, 'data-emoji-id');
+      const user = attribute(element, 'data-user-id');
+      if (time && /^\d{1,10}$/.test(time))
+        return {
+          ...body,
+          message: `<tg-time unix="${time}">${body.message}</tg-time>`,
+        };
+      if (emoji && /^\d{1,20}$/.test(emoji))
+        return {
+          ...body,
+          message: `<tg-emoji emoji-id="${emoji}">${body.message}</tg-emoji>`,
+        };
+      if (user && /^\d{1,16}$/.test(user))
+        return {
+          ...body,
+          message: `<a href="tg://user?id=${user}">${body.message}</a>`,
+        };
+    }
     if (tag === 'a') {
       const href = attribute(element, 'href') || '';
       if (!safeSocialLink(href)) return body;

@@ -200,6 +200,17 @@ describe('MAX channels', () => {
       'https://platform-api2.max.ru/messages?chat_id=-123456'
     );
   });
+  it('sends one native row per link below a channel post', async () => {
+    reply({ message: published() });
+    const button = { text: 'Каталог', url: 'https://example.org/ref?a=1&b=2' };
+    await publish([{ ...post, settings: { linkButtons: [button] } }]);
+    expect(sent(0).attachments).toEqual([
+      {
+        type: 'inline_keyboard',
+        payload: { buttons: [[{ type: 'link', ...button }]] },
+      },
+    ]);
+  });
   it('does not invent a permalink for a private channel', async () => {
     reply({ message: { body: { mid: 'mid.123' } } });
     expect(await publish()).toMatchObject([{ releaseURL: '' }]);
@@ -433,7 +444,10 @@ describe('MAX channels', () => {
 
   it('explains disabled channel comments without retrying the rejected send', async () => {
     reply({ messages: [published()] });
-    reply({ code: 'proto.payload', message: 'comments.comments_disabled' }, 400);
+    reply(
+      { code: 'proto.payload', message: 'comments.comments_disabled' },
+      400
+    );
     await expect(comment()).rejects.toThrow(
       'MAX: комментарии в канале выключены. Включите их в настройках канала.'
     );
