@@ -291,10 +291,14 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
       );
     const processedMedia = this.processMedia(mediaFiles);
     const settings: TelegramSettingsDto = message.settings ?? {};
-    const links =
-      replyToMessageId || (mediaFiles.length && settings.separateText)
-        ? undefined
-        : settings.linkButtons;
+    const links = replyToMessageId ? undefined : settings.linkButtons;
+    if (links?.length && processedMedia.length > 1)
+      throw new BadBody(
+        this.identifier,
+        '{}',
+        '{}',
+        'Telegram: добавьте ссылки в подпись альбома или отправьте текст отдельно.'
+      );
     const keyboard = links?.length
       ? {
           reply_markup: {
@@ -443,7 +447,12 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
       try {
         mediaMessageId = (await this.sendMessage(
           accessToken,
-          { ...post, message: '', sourceHtml: '' },
+          {
+            ...post,
+            message: '',
+            sourceHtml: '',
+            settings: { ...post.settings, linkButtons: undefined },
+          },
           replyToId
         ))!;
       } catch (error) {

@@ -52,6 +52,26 @@ describe('Telegram publishing', () => {
       })
     );
   });
+  it('keeps buttons on a photo without text and refuses an unsplittable album', async () => {
+    const button = { text: 'Открыть', url: 'https://example.org/ref' };
+    const photo = { type: 'image' as const, path: 'https://example.org/a.jpg' };
+    const post = {
+      id: 'media-only',
+      message: '',
+      settings: { separateText: true, linkButtons: [button] },
+      media: [photo],
+    };
+    bot().sendPhoto.mockResolvedValue({ message_id: 7 });
+    const provider = new TelegramProvider();
+    await provider.post('channel', '-100123', [post]);
+    expect(bot().sendPhoto.mock.calls[0][2].reply_markup).toEqual({
+      inline_keyboard: [[button]],
+    });
+    await expect(
+      provider.post('channel', '-100123', [{ ...post, media: [photo, photo] }])
+    ).rejects.toThrow(/альбома/);
+    expect(bot().sendMediaGroup).not.toHaveBeenCalled();
+  });
   it('sends media once and retries only the full formatted text after a rejected text message', async () => {
     let saved: TelegramDeliveryState | null = null;
     const post = {
