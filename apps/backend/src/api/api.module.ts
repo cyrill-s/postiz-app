@@ -1,3 +1,4 @@
+import { MetaPrivacyController } from './routes/meta-privacy.controller';
 import {
   JulsController,
   JulsSessionController,
@@ -97,6 +98,7 @@ const authenticatedController = [
         ClippingWidgetController,
       ]
     : [
+        MetaPrivacyController,
         JulsController,
         JulsSessionController,
         RootController,

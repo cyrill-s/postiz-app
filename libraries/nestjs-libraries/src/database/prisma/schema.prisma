@@ -2019,3 +2019,15 @@ model JulsAuditEvent {
 
   @@index([workspaceId, createdAt])
 }
+
+model MetaPrivacyRequest {
+  event       String    @id
+  code        String    @unique
+  provider    String
+  action      String
+  subject     String?
+  matched     Int
+  issuedAt    DateTime
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
+}

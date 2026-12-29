@@ -17,6 +17,7 @@ import {
   JulsController,
   JulsSessionController,
 } from '../../api/routes/juls.controller';
+import { MetaPrivacyController } from '../../api/routes/meta-privacy.controller';
 import { OAuthController } from '../../api/routes/oauth.controller';
 import { JulsAuthGuard } from './juls-auth.guard';
 import { JulsWorkspaceService } from './juls-workspace.service';
@@ -157,7 +158,7 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
       {} as any
     );
     const module = await Test.createTestingModule({
-      controllers: [JulsController, JulsSessionController, OAuthController],
+      controllers: [MetaPrivacyController, JulsController, JulsSessionController, OAuthController],
       providers: [
         JulsAuthGuard,
         { provide: PrismaService, useValue: prisma },
@@ -184,6 +185,135 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
       organization: { name: 'Example workspace' },
     };
   });
+
+  test.each(['threads', 'instagram-standalone'])(
+    'signed %s removal is scoped, durable and safe to retry',
+    async (provider) => {
+      const other = provider === 'threads' ? 'instagram-standalone' : 'threads';
+      const original = { ...process.env };
+      process.env.NEXT_PUBLIC_BACKEND_URL = 'https://postiz.test/api';
+      process.env.THREADS_APP_SECRET = 'threads-test';
+      process.env.INSTAGRAM_APP_SECRET = 'instagram-standalone-test';
+      try {
+        const subject = String(Date.now());
+        const create = async (kind: string) =>
+          prisma.integration.create({
+            data: {
+              internalId: subject,
+              providerIdentifier: kind,
+              type: 'social',
+              organization: { create: { name: 'test' } },
+              name: 'test profile',
+              token: 'test-grant',
+              refreshToken: 'test-refresh',
+            },
+          });
+        const selected = await create(provider);
+        const unrelated = await create(other);
+        const issued = Math.floor(Date.now() / 1000);
+        const event = (ts: number) => {
+          const payload = Buffer.from(
+            JSON.stringify({
+              user_id: subject,
+              algorithm: 'HMAC-SHA256',
+              issued_at: ts,
+            })
+          ).toString('base64url');
+          return (
+            createHmac('sha256', provider + '-test')
+              .update(payload)
+              .digest('base64url') +
+            '.' +
+            payload
+          );
+        };
+        const send = (p: string, action: string, signed_request: string) =>
+          fetch(base + '/public/meta-privacy/' + p + '/' + action, {
+            method: 'POST',
+            body: new URLSearchParams({ signed_request }),
+          });
+        const signed = event(issued);
+        expect((await send(other, 'delete', signed)).status).toBe(400);
+        expect((await send(provider, 'delete', signed + 'x')).status).toBe(400);
+        expect(
+          (await send(provider, 'delete', event(issued + 900))).status
+        ).toBe(400);
+        expect(
+          (
+            await prisma.integration.findUniqueOrThrow({
+              where: { id: selected.id },
+            })
+          ).token
+        ).toBe('test-grant');
+        const res = await send(provider, 'delete', signed);
+        expect(res.status).toBe(200);
+        const receipt = await res.json();
+        expect(receipt.url).toBe(
+          'https://postiz.test/api/public/meta-privacy/status/' +
+            receipt.confirmation_code
+        );
+        const status = () =>
+          fetch(
+            base + '/public/meta-privacy/status/' + receipt.confirmation_code
+          );
+        const missing = await fetch(
+          base + '/public/meta-privacy/status/' + '0'.repeat(48)
+        );
+        expect(missing.status).toBe(404);
+        const pending = await status();
+        expect(pending.headers.get('cache-control')).toBe('no-store');
+        const body = await pending.text();
+        expect(body).toContain('pending');
+        expect(body).not.toContain(subject);
+        expect(
+          await prisma.integration.findUnique({ where: { id: selected.id } })
+        ).toMatchObject({ disabled: true, token: '', refreshToken: null });
+        expect(
+          await prisma.integration.findUnique({ where: { id: unrelated.id } })
+        ).toMatchObject({ disabled: false, token: 'test-grant' });
+        await prisma.integration.update({
+          where: { id: selected.id },
+          data: { token: 'new', disabled: false },
+        });
+        expect(await (await send(provider, 'delete', signed)).json()).toEqual(
+          receipt
+        );
+        expect(
+          (await send(provider, 'deauthorize', event(issued - 60))).status
+        ).toBe(200);
+        expect(
+          (
+            await prisma.integration.findUniqueOrThrow({
+              where: { id: selected.id },
+            })
+          ).token
+        ).toBe('new');
+        expect(
+          (
+            await send(
+              provider,
+              'deauthorize',
+              event(Math.floor(Date.now() / 1000))
+            )
+          ).status
+        ).toBe(200);
+        expect(
+          (
+            await prisma.integration.findUniqueOrThrow({
+              where: { id: selected.id },
+            })
+          ).token
+        ).toBe('');
+        await prisma.metaPrivacyRequest.update({
+          where: { code: receipt.confirmation_code },
+          data: { completedAt: new Date(), subject: null },
+        });
+        expect(await (await status()).text()).toContain('completed');
+      } finally {
+        process.env = original;
+      }
+    }
+  );
 
   test.each(['threads', 'instagram-standalone'])(
     'Juls %s stages only publishing rights and requires the initiating owner',
@@ -327,6 +457,18 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
             .status
         ).toBe(400);
         expect((await connect({ requestId: randomUUID() })).status).toBe(400);
+        const event = randomUUID();
+        await prisma.metaPrivacyRequest.create({
+          data: {
+            event, code: randomUUID(), provider, action: 'deauthorize',
+            subject: '126', matched: 0, issuedAt: new Date(),
+          },
+        });
+        expect((await connect()).status).toBe(400);
+        expect(await prisma.integration.count({ where })).toBe(0);
+        await prisma.metaPrivacyRequest.delete({ where: { event } });
+        expect((await callback(await start())).status).toBe(200);
+        result.requestId = (await status()).requestId;
         expect((await connect()).status).toBe(200);
         expect((await connect()).status).toBe(409);
         expect(await prisma.integration.count({ where })).toBe(1);

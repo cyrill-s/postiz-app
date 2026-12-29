@@ -74,6 +74,7 @@ export async function stageMeta(input: JulsMetaCallbackDto) {
   try {
     if (!input.code || !(await ioRedis.get(slot))) return invalid();
     const provider = publishingProvider(input.provider);
+    const authorizedAt = Date.now();
     const auth = await provider.authenticate({
       code: input.code,
       codeVerifier: '',
@@ -102,6 +103,7 @@ export async function stageMeta(input: JulsMetaCallbackDto) {
     const encrypted = AuthService.fixedEncryption(
       JSON.stringify({
         ...auth,
+        authorizedAt,
         id: String(auth.id),
         scopes: provider.scopes,
         expiresAt: Date.now() + auth.expiresIn * 1000,
@@ -116,7 +118,9 @@ export async function stageMeta(input: JulsMetaCallbackDto) {
   }
 }
 
-function unpack(value: string): AuthTokenDetails & { expiresAt: number } {
+function unpack(
+  value: string
+): AuthTokenDetails & { expiresAt: number; authorizedAt: number } {
   return JSON.parse(AuthService.fixedDecryption(value));
 }
 

@@ -289,6 +289,18 @@ export class JulsWorkspaceService {
       });
       if (existing) fail('already_connected');
       const auth = await claimMeta(workspace.id, input);
+      // A revocation can arrive while the owner is still confirming the profile.
+      const account = JSON.stringify([providerIdentifier, auth.id]);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${account}, 0))`;
+      const revoked = await tx.metaPrivacyRequest.findFirst({
+        where: {
+          provider: providerIdentifier,
+          subject: auth.id,
+          issuedAt: { gte: new Date(Math.floor(auth.authorizedAt / 1000) * 1000) },
+        },
+        select: { event: true },
+      });
+      if (revoked) fail('meta_authorization_failed', 400);
       const data = await this.encryption.encryptFields(
         {
           token: auth.accessToken,

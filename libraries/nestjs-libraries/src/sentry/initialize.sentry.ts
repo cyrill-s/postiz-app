@@ -10,7 +10,7 @@ const omitCredentialRequests = <
   event: T
 ): T | null => {
   const location = `${event.request?.url || ''} ${event.transaction || ''}`;
-  return /\/internal\/juls(?:\/|[ ?]|$)|\/oauth\/token(?:[ ?]|$)/.test(location)
+  return /\/public\/meta-privacy\/|\/internal\/juls(?:\/|[ ?]|$)|\/oauth\/token(?:[ ?]|$)/.test(location)
     ? null
     : event;
 };
