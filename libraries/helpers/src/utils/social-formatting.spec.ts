@@ -32,6 +32,14 @@ describe('MAX comment formatting', () => {
 });
 
 describe('Social post formatting', () => {
+  it('retains the qualified Telegram fields and readable fallback', () => {
+    const source =
+      '<span data-time="1830000000">В пятницу</span> <span data-user-id="123">Юля</span>';
+    expect(compileSocialContent('telegram', source).message).toBe(
+      '<tg-time unix="1830000000">В пятницу</tg-time> <a href="tg://user?id=123">Юля</a>'
+    );
+    expect(compileSocialContent('max', source).message).toBe('В пятницу Юля');
+  });
   it('preserves Telegram formatting and safely escapes literal HTML characters', () => {
     const result = compileSocialContent(
       'telegram',

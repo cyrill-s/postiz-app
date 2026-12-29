@@ -198,8 +198,8 @@ describe('public post group edit/cancel (service and scoped repository writes)',
     expect(await service.getPublicPostGroup('org-a', 'group')).toEqual({
       group: 'group', publishDate: date, state: 'QUEUE',
       posts: [
-        { id: 'root-a', integrationId: 'channel-root-a', content: 'Text root-a', imageCount: 1, state: 'QUEUE', publishDate: date },
-        { id: 'root-b', integrationId: 'channel-root-b', content: 'Text root-b', imageCount: 1, state: 'QUEUE', publishDate: date },
+        { id: 'root-a', integrationId: 'channel-root-a', content: 'Text root-a', platform: 'telegram', imageCount: 1, state: 'QUEUE', publishDate: date },
+        { id: 'root-b', integrationId: 'channel-root-b', content: 'Text root-b', platform: 'vk-community', imageCount: 1, state: 'QUEUE', publishDate: date },
       ],
     });
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
@@ -229,8 +229,8 @@ describe('public post group edit/cancel (service and scoped repository writes)',
     const result = await service.getPublicPostGroup('org-a', 'group');
     expect(result).toMatchObject({ group: 'group', state: 'QUEUE', publishDate: date });
     expect(result.posts).toEqual([
-      { id: 'root-a', integrationId: 'channel-root-a', content: 'Text root-a', imageCount: 1, state: 'QUEUE', publishDate: date },
-      { id: 'root-b', integrationId: 'channel-root-b', content: 'Text root-b', imageCount: 1, state: 'PUBLISHED', publishDate: newDate },
+      { id: 'root-a', integrationId: 'channel-root-a', content: 'Text root-a', platform: 'telegram', imageCount: 1, state: 'QUEUE', publishDate: date },
+      { id: 'root-b', integrationId: 'channel-root-b', content: 'Text root-b', platform: 'vk-community', imageCount: 1, state: 'PUBLISHED', publishDate: newDate },
     ]);
   });
 
