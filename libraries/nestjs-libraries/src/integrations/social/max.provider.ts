@@ -1,3 +1,4 @@
+import { LinkSettingsDto } from '../../dtos/posts/providers-settings/telegram.dto';
 import { compileSocialContent } from '@gitroom/helpers/utils/social-formatting';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { timer } from '@gitroom/helpers/utils/timer';
@@ -39,6 +40,7 @@ const COMMENT_NOTICE =
 
 export class MaxProvider extends SocialAbstract implements SocialProvider {
   identifier = 'max';
+  dto = LinkSettingsDto;
   name = 'MAX';
   isBetweenSteps = false;
   scopes: string[] = [];
@@ -460,9 +462,23 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
     if (validity !== true) this.fail(validity);
     const post = posts[0];
     const content = this.content(post);
-    const attachments: Attachment[] = [];
+    const attachments: (
+      | Attachment
+      | { type: 'inline_keyboard'; payload: Record<string, unknown> }
+    )[] = [];
     for (const media of post.media || [])
       attachments.push(await this.upload(media, credentials.token));
+    const settings: LinkSettingsDto = post.settings ?? {};
+    if (settings.linkButtons?.length) {
+      attachments.push({
+        type: 'inline_keyboard',
+        payload: {
+          buttons: settings.linkButtons.map(({ text, url }) => [
+            { type: 'link', text, url },
+          ]),
+        },
+      });
+    }
     const result = await this.api<{
       message?: { body?: { mid?: string }; url?: string };
     }>(`/messages?chat_id=${credentials.chatId}`, credentials.token, {

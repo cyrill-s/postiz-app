@@ -31,6 +31,9 @@ const ALLOWED_ATTR = [
   'start',
   'data-spoiler',
   'data-expandable',
+  'data-emoji-id',
+  'data-time',
+  'data-user-id',
   'target',
   'rel',
   'class',
@@ -59,7 +62,7 @@ export const sanitizePostContent = (value: unknown): string => {
   // a block tag the editor doesn't know would be dropped with its text kept,
   // gluing its line to the next one
   const paragraphs = value.replace(
-    /<(\/?)(div|section|article|blockquote|pre|h[4-6])\b[^<>]*>/gi,
+    /<(\/?)(div|section|article|h[4-6])\b[^<>]*>/gi,
     '<$1p>'
   );
 
@@ -67,7 +70,16 @@ export const sanitizePostContent = (value: unknown): string => {
     ALLOWED_TAGS,
     ALLOWED_ATTR,
     ALLOW_DATA_ATTR: false,
-    ADD_URI_SAFE_ATTR: ['data-mention-id', 'data-mention-label'],
+    ADD_URI_SAFE_ATTR: [
+      'data-mention-id',
+      'data-mention-label',
+      'data-spoiler',
+      'data-expandable',
+      'data-emoji-id',
+      'data-time',
+      'data-user-id',
+      'start',
+    ],
     ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|\/|#)/i,
   });
 };
