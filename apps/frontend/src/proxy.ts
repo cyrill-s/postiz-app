@@ -13,6 +13,42 @@ acceptLanguage.languages(languages);
 // This function can be marked `async` if using `await` inside
 export async function proxy(request: NextRequest) {
   const nextUrl = request.nextUrl;
+  const state = nextUrl.searchParams.get('state');
+  const meta =
+    /^\/integrations\/social\/(instagram-standalone|threads)\/?$/.exec(
+      nextUrl.pathname
+    );
+  if (meta && state?.startsWith('juls_meta_')) {
+    // Do not forward Postiz cookies, query parameters or the code to the return link.
+    const params = nextUrl.searchParams;
+    if (request.method === 'GET' && params.getAll('state').length === 1) {
+      const code =
+        !params.has('error') && params.getAll('code').length === 1
+          ? params.get('code')
+          : '';
+      await fetch(
+        process.env.BACKEND_INTERNAL_URL +
+          '/internal/juls/meta-channel/callback',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ provider: meta[1], state, code }),
+          redirect: 'error',
+          cache: 'no-store',
+          signal: AbortSignal.timeout(30000),
+        }
+      ).catch(() => undefined);
+    }
+    const response = NextResponse.redirect(
+      state.startsWith('juls_meta_max_')
+        ? 'https://max.ru/id691000165914_bot?startapp=settings-channels'
+        : 'https://t.me/SuperPuperMegaGruperBot?startapp=settings-channels',
+      303
+    );
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    response.headers.set('Cache-Control', 'no-store');
+    return response;
+  }
   // the mobile app's ?loggedAuth= only signs in its /provider/ pages, which
   // are let through below
   const authCookie = request.cookies.get('auth') || request.headers.get('auth');

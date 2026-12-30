@@ -134,19 +134,21 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
     };
   }
 
+  private redirectUri() {
+    return `${
+      process?.env.FRONTEND_URL?.indexOf('https') == -1
+        ? `https://redirectmeto.com/${process?.env.FRONTEND_URL}`
+        : `${process?.env.FRONTEND_URL}`
+    }/integrations/social/threads`;
+  }
+
   async generateAuthUrl() {
     const state = makeSecureId(6);
     return {
       url:
         'https://www.threads.com/oauth/authorize' +
         `?client_id=${process.env.THREADS_APP_ID}` +
-        `&redirect_uri=${encodeURIComponent(
-          `${
-            process?.env.FRONTEND_URL?.indexOf('https') == -1
-              ? `https://redirectmeto.com/${process?.env.FRONTEND_URL}`
-              : `${process?.env.FRONTEND_URL}`
-          }/integrations/social/threads`
-        )}` +
+        `&redirect_uri=${encodeURIComponent(this.redirectUri())}` +
         `&response_type=code` +
         `&state=${state}` +
         `&scope=${encodeURIComponent(this.scopes.join(','))}`,
@@ -161,20 +163,16 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
     refresh?: string;
   }) {
     const getAccessToken = await (
-      await this.fetch(
-        'https://graph.threads.net/oauth/access_token' +
-          `?client_id=${process.env.THREADS_APP_ID}` +
-          `&redirect_uri=${encodeURIComponent(
-            `${
-              process?.env.FRONTEND_URL?.indexOf('https') == -1
-                ? `https://redirectmeto.com/${process?.env.FRONTEND_URL}`
-                : `${process?.env.FRONTEND_URL}`
-            }/integrations/social/threads`
-          )}` +
-          `&grant_type=authorization_code` +
-          `&client_secret=${process.env.THREADS_APP_SECRET}` +
-          `&code=${params.code}`
-      )
+      await this.fetch('https://graph.threads.net/oauth/access_token', {
+        method: 'POST',
+        body: new URLSearchParams({
+          client_id: process.env.THREADS_APP_ID!,
+          client_secret: process.env.THREADS_APP_SECRET!,
+          grant_type: 'authorization_code',
+          redirect_uri: this.redirectUri(),
+          code: params.code,
+        }),
+      })
     ).json();
 
     const { access_token } = await (

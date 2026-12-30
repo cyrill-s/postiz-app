@@ -33,6 +33,7 @@ test('credential routes are excluded from Sentry errors and traces', () => {
         })
       ).toBeNull();
       expect(hook({ transaction: 'POST /internal/juls/provision' })).toBeNull();
+      expect(hook({ transaction: 'POST /public/meta-privacy/threads/delete' })).toBeNull();
       const safe = { request: { url: 'https://postiz.test/api/integrations' } };
       expect(hook(safe)).toBe(safe);
       expect(hook({ request: { url: '/api?access_token=secret' } })).toEqual({

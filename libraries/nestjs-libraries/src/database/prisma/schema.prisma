@@ -382,6 +382,7 @@ model Customer {
 }
 
 model Integration {
+  metaAuthorizedAt      DateTime?
   id                    String                 @id @default(cuid())
   internalId            String
   organizationId        String
@@ -2018,4 +2019,16 @@ model JulsAuditEvent {
   workspace   JulsWorkspace @relation(fields: [workspaceId], references: [id])
 
   @@index([workspaceId, createdAt])
+}
+
+model MetaPrivacyRequest {
+  event       String    @id
+  code        String    @unique
+  provider    String
+  action      String
+  subject     String?
+  matched     Int
+  issuedAt    DateTime
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
 }

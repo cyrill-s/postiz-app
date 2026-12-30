@@ -534,7 +534,12 @@ export class IntegrationRepository {
     const rootChanges =
       !!previous && !!movesTo && previous.rootInternalId !== movesTo;
 
+    const meta = provider === 'threads' || provider === 'instagram-standalone';
+    const grant = meta && expectedRootInternalId === undefined
+      ? { metaAuthorizedAt: new Date() }
+      : {};
     const update: Prisma.IntegrationUncheckedUpdateInput = {
+      ...grant,
       ...(additionalSettings
         ? { additionalSettings: JSON.stringify(additionalSettings) }
         : {}),
@@ -610,6 +615,7 @@ export class IntegrationRepository {
           organizationId: org,
           internalId,
           rootInternalId: expectedRootInternalId,
+          ...(meta ? { providerIdentifier: provider, token: { not: '' } } : {}),
           deletedAt: null,
         },
         data: update,
@@ -637,6 +643,7 @@ export class IntegrationRepository {
         },
       },
       create: {
+        ...grant,
         type: type as any,
         name,
         providerIdentifier: provider,

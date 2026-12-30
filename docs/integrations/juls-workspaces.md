@@ -289,3 +289,48 @@ PostgreSQL instance, applies the schema and exercises the HTTP interface plus
 concurrent transactions, OAuth redemption, HMAC replay, tenant isolation, browser
 session scoping and revocation. `JULS_TEST_DATABASE_URL` is the only accepted test
 DB variable; tests never infer a database from the developer's production settings.
+
+## Instagram and Threads privacy callbacks
+
+Apply the additive MetaPrivacyRequest migration and regenerate Prisma Client
+before starting this build. Keep the table on rollback. The callback routes
+require the public HTTPS API base in `NEXT_PUBLIC_BACKEND_URL` and the respective
+Instagram or Threads product secret. Test signed requests from each product on
+dedicated accounts before changing existing settings. Check that the ID sent by
+Meta matches the provider's stored internal ID. A mismatch requires manual
+review. Do not infer a match from a username.
+
+| Product | Deauthorization | Data deletion |
+| --- | --- | --- |
+| Instagram Login | `/public/meta-privacy/instagram-standalone/deauthorize` | `/public/meta-privacy/instagram-standalone/delete` |
+| Threads | `/public/meta-privacy/threads/deauthorize` | `/public/meta-privacy/threads/delete` |
+
+Append each path to the API base, including its existing /api prefix. Keep the
+OAuth return addresses unchanged. Exclude these paths and their bodies from
+proxy logs and analytics. The [Meta deletion response](https://developers.facebook.com/docs/development/create-an-app/app-dashboard/data-deletion-callback/)
+contains a private receipt URL and confirmation code.
+
+### Operator workflow
+
+Read open requests from the restricted database. Never publish the results,
+codes, subject IDs or account mappings to tickets or chat.
+
+```sql
+SELECT "createdAt", "issuedAt", provider, action, matched, event
+FROM "MetaPrivacyRequest" WHERE "completedAt" IS NULL ORDER BY "createdAt";
+```
+
+The handler disables matching grants and clears their access and refresh
+credentials. A newer authorization is preserved for review. Check the
+provider and subject against every relevant workspace, even for zero matches.
+Check any running jobs, recent reconnections and remaining staged grants.
+For deauthorization confirm that access has ended. For deletion additionally
+coordinate removal of platform data, media, analytics and related copies with
+the Juls operator. Respect other accounts and independent workspace data.
+Use the approved retention and backup procedure. Deleting a local record does
+not unpublish a social post.
+
+Only after verifying completion, clear the subject and set completedAt together
+for the individual event. Keep the receipt available. The status URL will show
+pending until this step. There is no automatic certification of deletion.
+Establish queue ownership and monitoring before enabling the callbacks.
