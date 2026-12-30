@@ -1,3 +1,5 @@
+ALTER TABLE "Integration" ADD COLUMN "metaAuthorizedAt" TIMESTAMP(3);
+
 CREATE TABLE "MetaPrivacyRequest" (
   "event" TEXT PRIMARY KEY,
   "code" TEXT NOT NULL UNIQUE,

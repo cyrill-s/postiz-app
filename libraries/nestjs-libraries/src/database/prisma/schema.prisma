@@ -382,6 +382,7 @@ model Customer {
 }
 
 model Integration {
+  metaAuthorizedAt      DateTime?
   id                    String                 @id @default(cuid())
   internalId            String
   organizationId        String

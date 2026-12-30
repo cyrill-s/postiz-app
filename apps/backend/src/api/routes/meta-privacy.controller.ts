@@ -84,11 +84,15 @@ export class MetaPrivacyController {
       });
       if (previous) return previous.code;
       const code = randomBytes(24).toString('hex');
+      const before = new Date((issued + 1) * 1000);
       const { count } = await tx.integration.updateMany({
         where: {
           providerIdentifier: provider,
           internalId: subject,
-          updatedAt: { lt: new Date((issued + 1) * 1000) },
+          OR: [
+            { metaAuthorizedAt: { lt: before } },
+            { metaAuthorizedAt: null, createdAt: { lt: before } },
+          ],
         },
         data: {
           token: '',

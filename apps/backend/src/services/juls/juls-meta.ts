@@ -28,7 +28,7 @@ function invalid(): never {
 }
 
 // A fresh instance keeps Postiz dashboard permissions and automations unchanged.
-function publishingProvider(id: JulsMetaDto['provider']) {
+export function publishingProvider(id: JulsMetaDto['provider']) {
   if (id === 'threads') {
     const provider = new ThreadsProvider();
     provider.scopes = ['threads_basic', 'threads_content_publish'];

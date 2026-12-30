@@ -1,4 +1,5 @@
-import { beginMeta, stageMeta, readMeta, claimMeta } from './juls-meta';
+import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
+import { beginMeta, stageMeta, readMeta, claimMeta, publishingProvider } from './juls-meta';
 import {
   EncryptionService,
   integrationEncryptedFields,
@@ -36,7 +37,8 @@ const fail = (error: string, status = 409): never => {
 export class JulsWorkspaceService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly encryption: EncryptionService
+    private readonly encryption: EncryptionService,
+    private readonly refresh: RefreshIntegrationService
   ) {}
 
   // Every lifecycle operation takes the same lock, including a revoke before creation.
@@ -280,8 +282,8 @@ export class JulsWorkspaceService {
     );
   }
 
-  connectMeta(input: JulsMetaConnectDto) {
-    return this.metaOwner(input, async (tx, workspace) => {
+  async connectMeta(input: JulsMetaConnectDto) {
+    const result = await this.metaOwner(input, async (tx, workspace) => {
       const organizationId = workspace.organizationId;
       const providerIdentifier = input.provider;
       const existing = await tx.integration.findFirst({
@@ -309,6 +311,7 @@ export class JulsWorkspaceService {
           profile: auth.username,
           picture: auth.picture || null,
           tokenExpiration: new Date(auth.expiresAt),
+          metaAuthorizedAt: new Date(auth.authorizedAt),
           scopes: JSON.stringify(auth.scopes),
           disabled: false,
           deletedAt: null,
@@ -345,8 +348,12 @@ export class JulsWorkspaceService {
           action: 'meta_channel_connected',
         },
       });
-      return { integrationId: integration.id };
+      return { organizationId, integrationId: integration.id };
     });
+    this.refresh
+      .startRefreshWorkflow(result.organizationId, result.integrationId, publishingProvider(input.provider))
+      .catch(() => console.warn('Refresh workflow failed for ' + input.provider));
+    return { integrationId: result.integrationId };
   }
 
   private async vkOwner(input: JulsVkDto) {

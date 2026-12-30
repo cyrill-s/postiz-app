@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import type { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
+import { IntegrationRepository } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.repository';
 import { EncryptionService } from '@gitroom/nestjs-libraries/services/encryption.service';
 import { createHash, createHmac, randomUUID } from 'crypto';
 import { Test } from '@nestjs/testing';
@@ -23,6 +25,12 @@ import { JulsAuthGuard } from './juls-auth.guard';
 import { JulsWorkspaceService } from './juls-workspace.service';
 import { AuthMiddleware } from '../auth/auth.middleware';
 
+jest.mock('@gitroom/nestjs-libraries/upload/upload.factory', () => ({
+  UploadFactory: { createStorage: () => ({}) },
+}));
+jest.mock('@gitroom/nestjs-libraries/integrations/refresh.integration.service', () => ({
+  RefreshIntegrationService: class {},
+}));
 jest.mock('@gitroom/nestjs-libraries/chat/mcp.relay.service', () => ({ McpRelayService: class {} }));
 
 jest.mock('@gitroom/nestjs-libraries/database/prisma/media/media.service', () => ({
@@ -49,6 +57,7 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
   let prisma: PrismaService;
   let app: INestApplication;
   let service: JulsWorkspaceService;
+  const startRefreshWorkflow = jest.fn().mockResolvedValue(true);
   let oauth: OAuthService;
   let base: string;
   let input: {
@@ -147,7 +156,9 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
         redirectUrl: 'https://juls.example.test/oauth/postiz/callback',
       },
     });
-    service = new JulsWorkspaceService(prisma, new EncryptionService());
+    service = new JulsWorkspaceService(prisma, new EncryptionService(), {
+      startRefreshWorkflow,
+    } as unknown as RefreshIntegrationService);
     oauth = new OAuthService(
       new OAuthRepository(
         new PrismaRepository(prisma),
@@ -245,6 +256,10 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
             })
           ).token
         ).toBe('test-grant');
+        await prisma.integration.update({
+          where: { id: selected.id },
+          data: { customName: 'renamed', updatedAt: new Date((issued + 10) * 1000) },
+        });
         const res = await send(provider, 'delete', signed);
         expect(res.status).toBe(200);
         const receipt = await res.json();
@@ -265,6 +280,17 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
         const body = await pending.text();
         expect(body).toContain('pending');
         expect(body).not.toContain(subject);
+        const repo = new IntegrationRepository(
+          new PrismaRepository(prisma), new PrismaRepository(prisma),
+          new PrismaRepository(prisma), new PrismaRepository(prisma),
+          new PrismaRepository(prisma), new PrismaRepository(prisma),
+          new EncryptionService()
+        );
+        await repo.createOrUpdateIntegration(
+          undefined, false, selected.organizationId, selected.name, undefined,
+          'social', subject, provider, 'late-renewal', 'late-refresh', 3600,
+          undefined, false, undefined, undefined, undefined, undefined, selected.rootInternalId
+        );
         expect(
           await prisma.integration.findUnique({ where: { id: selected.id } })
         ).toMatchObject({ disabled: true, token: '', refreshToken: null });
@@ -273,7 +299,7 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
         ).toMatchObject({ disabled: false, token: 'test-grant' });
         await prisma.integration.update({
           where: { id: selected.id },
-          data: { token: 'new', disabled: false },
+          data: { token: 'new', disabled: false, metaAuthorizedAt: new Date() },
         });
         expect(await (await send(provider, 'delete', signed)).json()).toEqual(
           receipt
@@ -472,6 +498,10 @@ suite('Juls workspace HTTP contract (isolated PostgreSQL)', () => {
         expect((await connect()).status).toBe(200);
         expect((await connect()).status).toBe(409);
         expect(await prisma.integration.count({ where })).toBe(1);
+        const saved = await prisma.integration.findFirstOrThrow({ where });
+        expect(startRefreshWorkflow).toHaveBeenCalledWith(
+          org.organizationId, saved.id, expect.objectContaining({ refreshCron: true })
+        );
       } finally {
         get.mockRestore();
         set.mockRestore();

@@ -321,7 +321,7 @@ FROM "MetaPrivacyRequest" WHERE "completedAt" IS NULL ORDER BY "createdAt";
 ```
 
 The handler disables matching grants and clears their access and refresh
-credentials. A newer integration update is preserved for review. Check the
+credentials. A newer authorization is preserved for review. Check the
 provider and subject against every relevant workspace, even for zero matches.
 Check any running jobs, recent reconnections and remaining staged grants.
 For deauthorization confirm that access has ended. For deletion additionally
