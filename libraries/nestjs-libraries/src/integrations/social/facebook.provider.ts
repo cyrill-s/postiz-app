@@ -82,12 +82,15 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     'pages_show_list',
     'business_management',
     'pages_manage_posts',
-    'pages_manage_engagement',
     'pages_read_engagement',
     'read_insights',
   ];
-  // automations: page webhooks and private replies to comments
-  optionalScopes = ['pages_manage_metadata', 'pages_messaging'];
+  commentScope = 'pages_manage_engagement';
+  optionalScopes = [
+    this.commentScope,
+    'pages_manage_metadata',
+    'pages_messaging',
+  ];
   override maxConcurrentJob = 500; // Facebook has reasonable rate limits
   editor = 'normal' as const;
   maxLength() {

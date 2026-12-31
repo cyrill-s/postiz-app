@@ -265,6 +265,7 @@ export interface SocialProvider
   toolTip?: string;
   /** Add the organization's locally recorded publication count to analytics. */
   analyticsPublishedPosts?: boolean;
+  commentScope?: string;
   checkCommentSupport?(id: string, accessToken: string): Promise<true | string>;
   oneTimeToken?: boolean;
   isBetweenSteps: boolean;

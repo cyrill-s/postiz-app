@@ -164,12 +164,33 @@ describe('public post group edit/cancel (service and scoped repository writes)',
     service = new PostsService(
       repository,
       { getSocialIntegration: () => provider } as any,
-      { getIntegrationById } as any,
+      { getIntegrationById, getGrantedScopes: (channel: { scopes: string }) => JSON.parse(channel.scopes) } as any,
       {} as any, {} as any, {} as any,
       { client } as any, {} as any
     );
   });
   afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
+
+  it('blocks only follow-up comments with a known missing permission before sending the post', async () => {
+    Object.assign(provider, { commentScope: 'pages_manage_engagement' });
+    const channel = { id: 'page', providerIdentifier: 'facebook', scopes: '["pages_manage_posts"]' };
+    getIntegrationById.mockResolvedValue(channel);
+    const validate = async (...messages: string[]) => {
+      const [result] = await service.validatePosts('org-a', [{
+        integration: { id: channel.id },
+        settings: { mode: 'normal' },
+        value: messages.map((content) => ({ content })),
+      }]);
+      return result.errors;
+    };
+
+    expect(await validate('Post')).toBe(true);
+    expect(await validate('Post', 'Comment')).toMatch(/comment/i);
+    channel.scopes = '["pages_manage_posts","pages_manage_engagement"]';
+    expect(await validate('Post', 'Comment')).toBe(true);
+    channel.scopes = null;
+    expect(await validate('Post', 'Comment')).toBe(true);
+  });
 
   it('records confirmation time alongside the platform id on publication', async () => {
     await repository.updatePost('root-a', 'platform-id', 'https://example.test/post');
