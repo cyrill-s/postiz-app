@@ -1377,15 +1377,22 @@ export class PostsService {
             settings,
             additionalSettings
           );
-          if (
-            errors === true &&
-            media.length > 1 &&
-            provider.checkCommentSupport
-          ) {
-            errors = await provider.checkCommentSupport(
-              integration.internalId,
-              integration.token
-            );
+          if (errors === true && media.length > 1) {
+            // Older connections may predate saved grants.
+            if (
+              provider.commentScope &&
+              integration.scopes &&
+              !this._integrationService
+                .getGrantedScopes(integration)
+                .includes(provider.commentScope)
+            ) {
+              errors = 'This channel lacks permission to comment. Remove the comment to publish the post.';
+            } else if (provider.checkCommentSupport) {
+              errors = await provider.checkCommentSupport(
+                integration.internalId,
+                integration.token
+              );
+            }
           }
         } catch (err: any) {
           errors = err?.message || 'Invalid media';

@@ -44,11 +44,10 @@ export class InstagramStandaloneProvider
   scopes = [
     'instagram_business_basic',
     'instagram_business_content_publish',
-    'instagram_business_manage_comments',
     'instagram_business_manage_insights',
   ];
-  // automations: private replies to comments
-  optionalScopes = ['instagram_business_manage_messages'];
+  commentScope = 'instagram_business_manage_comments';
+  optionalScopes = [this.commentScope, 'instagram_business_manage_messages'];
   override maxConcurrentJob = 200; // Instagram standalone has stricter limits
   dto = InstagramDto;
 
